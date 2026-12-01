@@ -195,3 +195,16 @@ def test_source_diff_writes_an_empty_scanned_list_when_nothing_changed(
     )
     assert result.exit_code == 0, result.output
     assert out[1].read_text() == ""
+
+
+@pytest.mark.cli
+def test_compara_reads_the_alignments_from_stdin(tmp_path, monkeypatch):
+    monkeypatch.setenv("RNAC_OUTPUT_FORMAT", "csv")
+    out = tmp_path / "compara.csv"
+    fasta = ">ENST00000516494\nACGU\n>ENSMUST00000083556\nACGU\n//\n"
+    result = CliRunner().invoke(ensembl.cli, ["compara", "-", str(out)], input=fasta)
+    assert result.exit_code == 0, result.output
+    assert [line.split(",")[1] for line in out.read_text().splitlines()] == [
+        "ENSMUST00000083556",
+        "ENST00000516494",
+    ]
