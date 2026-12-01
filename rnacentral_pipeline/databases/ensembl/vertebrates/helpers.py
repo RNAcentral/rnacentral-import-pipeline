@@ -21,6 +21,8 @@ from rnacentral_pipeline.databases.helpers import publications as pubs
 
 URL = "http://www.ensembl.org/Homo_sapiens/Transcript/Summary?t={transcript}"
 
+DISPLAY_XREF = ";parent_gene_display_xref="
+
 CODING_RNA_TYPES = set(
     [
         "tec",
@@ -77,7 +79,8 @@ def description(context, gene, entry, species, common_name=None):
 
     gene_name = notes(gene)
     if gene_name and len(gene_name) == 1:
-        gene_name = gene_name[0]
+        # Projected builds append a display xref or "(projected from ...)" after the source
+        gene_name = re.sub(r"\s*\[Source:.*$", "", gene_name[0].split(DISPLAY_XREF)[0])
         if gene_name.endswith("]"):
             gene_name = re.sub(r"\s*\[.+\]$", "", gene_name)
         gene_name.strip()
@@ -178,6 +181,16 @@ def organism_naming(record):
         common_name = match.group(1)
         species = re.sub(pattern, "", species).strip()
     return (species, common_name)
+
+
+def gene_symbol(gene):
+    # Projected builds (mouse strains v3) have no /locus_tag; the symbol ends the note
+    if embl.locus_tag(gene):
+        return embl.locus_tag(gene)
+    for note in notes(gene):
+        if DISPLAY_XREF in note:
+            return note.split(DISPLAY_XREF)[1]
+    return None
 
 
 def notes(feature):

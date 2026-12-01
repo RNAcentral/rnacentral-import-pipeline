@@ -125,7 +125,7 @@ def utr_locations(record, mrna, cds):
 
 def as_entry(record, gene, feature, accession, rna_type, label, gca, pid) -> data.Entry:
     species, common_name = helpers.organism_naming(record)
-    name = embl.locus_tag(gene) or embl.gene(gene).split(".")[0]
+    name = helpers.gene_symbol(gene) or embl.gene(gene).split(".")[0]
     organism = f"{species} ({common_name})" if common_name else species
     return data.Entry(
         primary_id=pid,
@@ -140,7 +140,7 @@ def as_entry(record, gene, feature, accession, rna_type, label, gca, pid) -> dat
         chromosome=helpers.chromosome(record),
         parent_accession=record.id,
         gene=embl.gene(gene),
-        locus_tag=embl.locus_tag(gene),
+        locus_tag=helpers.gene_symbol(gene),
         optional_id=embl.gene(gene),
         references=helpers.references(),
         mol_type="genomic DNA",
