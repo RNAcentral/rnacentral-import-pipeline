@@ -26,6 +26,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 QC_WORKFLOW = ROOT / "workflows" / "utils" / "qc.nf"
 QC_SQL_DIR = ROOT / "files" / "qc"
+POST_RELEASE_DIR = ROOT / "files" / "import-data" / "post-release"
 
 PROCESS_RE = re.compile(r"^process\s+(\w+)\s*\{", re.MULTILINE)
 WORKFLOW_RE = re.compile(r"^workflow\s+(\w+)\s*\{", re.MULTILINE)
@@ -180,4 +181,20 @@ def test_qc_reports_ensembl_like_any_other_database(qc_nf):
     body = qc_nf[
         qc_nf.index("def running_databases()") : qc_nf.index("def run_dbs_arg()")
     ]
-    assert "ensembl" not in body
+    assert not re.search(r"vertebrates|plants|fungi|protists|metazoa", body)
+
+
+def test_compara_only_run_is_reported(qc_nf):
+    # compara.run sits under ensembl, so a run of it alone used to report no databases
+    body = qc_nf[
+        qc_nf.index("def running_databases()") : qc_nf.index("def run_dbs_arg()")
+    ]
+    assert "compara" in body
+
+
+def test_compara_load_is_tracked_for_the_import_report():
+    # Homologies have no release_stats row; without tracking a 0-row load looks fine
+    load = (POST_RELEASE_DIR / "001__compara.sql").read_text()
+    report = (QC_SQL_DIR / "import.sql").read_text()
+    assert "INSERT INTO pipeline_tracking_compara" in load
+    assert "FROM pipeline_tracking_compara" in report
