@@ -15,6 +15,7 @@ limitations under the License.
 
 import asyncio
 import datetime as dt
+import time
 
 import pytest
 
@@ -112,6 +113,30 @@ def test_publications_sends_ids_as_form_data(monkeypatch):
     asyncio.run(fetch.fetch_pdbe_publications(["1evv"]))
 
     assert sent["headers"]["Content-Type"] == "application/x-www-form-urlencoded"
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        fetch.modified_residues,
+        lambda ids: asyncio.run(fetch.fetch_pdbe_publications(ids)),
+    ],
+)
+def test_pdbe_posts_are_rate_limited(monkeypatch, call):
+    # The old @throttle limited calls to the function, not the posts inside it
+    sent_at = []
+
+    def post(url, **kwargs):
+        sent_at.append(time.monotonic())
+        return FakeResponse({})
+
+    monkeypatch.setattr(fetch.requests, "post", post)
+
+    call([f"{i:04d}" for i in range(401)])
+
+    gaps = [b - a for a, b in zip(sent_at, sent_at[1:])]
+    assert len(sent_at) == 3
+    assert min(gaps) >= 1 / fetch.PDBE_REQUESTS_PER_SECOND
 
 
 def test_chains_warns_instead_of_raising_on_missing_ids(monkeypatch, caplog):
