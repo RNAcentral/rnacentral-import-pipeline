@@ -1,4 +1,22 @@
-process lncbase {
+process fetch {
+  queue 'datamover'
+  container ''
+
+  output:
+  path('lncbase.json')
+
+  when: params.databases.lncbase?.run
+
+  script:
+  """
+  cp ${params.databases.lncbase.remote} lncbase.json
+  """
+}
+
+process parse {
+  input:
+  path(data)
+
   output:
   path('*.{csv,parquet}')
 
@@ -6,7 +24,12 @@ process lncbase {
 
   script:
   """
-  cp ${params.databases.lncbase.remote} lncbase.json
-  rnac lncbase parse lncbase.json .
+  rnac lncbase parse $data .
   """
+}
+
+workflow lncbase {
+  main:
+  fetch | parse | set { data }
+  emit: data
 }

@@ -2,6 +2,14 @@
 
 BEGIN;
 
+-- Homologies have no release_stats row, so this is how the import QC report
+-- sees what the load did.
+CREATE TABLE IF NOT EXISTS pipeline_tracking_compara (
+  source text PRIMARY KEY,
+  last_run timestamptz NOT NULL,
+  rows_loaded bigint NOT NULL
+);
+
 ALTER TABLE load_compara
   ADD COLUMN urs_taxid text,
   ADD COLUMN homology_id int,
@@ -78,6 +86,14 @@ SELECT DISTINCT
   load.homology_id
 FROM load_compara load
 )
+;
+
+INSERT INTO pipeline_tracking_compara (source, last_run, rows_loaded)
+VALUES ('compara', now(), (SELECT count(*) FROM load_compara))
+ON CONFLICT (source) DO UPDATE
+SET
+  last_run = excluded.last_run,
+  rows_loaded = excluded.rows_loaded
 ;
 
 DROP TABLE load_compara;

@@ -13,6 +13,8 @@ def running_databases() {
       out << (aliases[key] ?: key)
     }
   }
+  // compara.run sits under ensembl and can run without it
+  if (dbs.ensembl?.compara?.run) out << 'compara'
   return out
 }
 

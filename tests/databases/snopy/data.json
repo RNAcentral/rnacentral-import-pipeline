@@ -1,0 +1,50 @@
+[
+  {
+    "sno_id": "Aegilops_tauschii300000",
+    "strand": "-",
+    "organism": "Aegilops_tauschii",
+    "sequence": "AAGCCAATGATGATTAGCTTTATGTTGGAATTACCGTCATATAGCGATATTTTTGCGGCTTTCTGAGGTTTATG",
+    "accession": "NWVB01000002.1",
+    "gene_name": "snoR77Y",
+    "target_rna": "18S rRNA",
+    "organization": "Intronic",
+    "genome_position": "70400934..70401007",
+    "modification_type": "C/D"
+  },
+  {
+    "sno_id": "Aegilops_tauschii300001",
+    "strand": "-",
+    "organism": "Aegilops_tauschii",
+    "sequence": "TGGATTGTGAGGGGGTATTGATGCATAATCCAATACTTGATCCGAGGGGTGGCTTGAGCTGTCAGTATGATGTCATCTTTGCAACTGAATCCAT",
+    "accession": "NWVB01000002.1",
+    "gene_name": "snoR31",
+    "target_rna": "28S rRNA",
+    "organization": "Intronic",
+    "genome_position": "70401166..70401259",
+    "modification_type": ""
+  },
+  {
+    "sno_id": "Canis_familiaris300000",
+    "strand": "-",
+    "organism": "Canis_familiaris",
+    "sequence": "TGCCTTTGTGTTGCCCATTCTTTTTTGGAAACTTGCGAATGTGGTGTCAAAAAAAGCAGAATCTAAACACTTTGCAGCCTTTTCCTGTCCTTGAATTTTTGGTGTAGGAGCTGTATAAGTAACAGTT",
+    "accession": "",
+    "gene_name": "SNORA13",
+    "target_rna": "",
+    "organization": "Mono",
+    "genome_position": "15626094..15626220",
+    "modification_type": "H/ACA"
+  },
+  {
+    "sno_id": "Homo_sapiens300786",
+    "strand": "+",
+    "organism": "Homo_sapiens",
+    "sequence": "GCCACATGATGATATCAAGGCTGTTGTGATTCAGTTGGTTTGGCTAAGCCCAGGGACCTTTGGCCTGTTAAAGGTCTGTAATCTTGGTGGGCGATACAGAGTTATGTGTGTTCACTGTAAGGGCAGACCAACAAGAACTTTTTCCTACTTTTGAGCTACCTCTTTTTAATAGGGGTGATTCTTCCAGTTGCTGGAGAGAAATTGTGGTAACTGGAGTGAGAGAGTAGGAACAGGGCATGTTCAGGGTATCAGGGCCAAGGGTCCTAAAGGACTTAGCTTGTGTTATGGCCACTGAGAGATGAAACACAGATCTTTGGTAATCTGATGGCT",
+    "accession": "NR_004387,NT_009759",
+    "gene_name": "SCARNA10",
+    "target_rna": "U5 snRNA",
+    "organization": "Intronic",
+    "genome_position": "6619388..6619717",
+    "modification_type": "H/ACA,C/D"
+  }
+]

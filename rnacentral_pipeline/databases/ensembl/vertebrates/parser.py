@@ -83,7 +83,7 @@ def as_entry(
         chromosome=helpers.chromosome(record),
         parent_accession=record.id,
         gene=embl.gene(gene),
-        locus_tag=embl.locus_tag(gene),
+        locus_tag=helpers.gene_symbol(gene),
         optional_id=embl.gene(gene),
         note_data=helpers.note_data(feature),
         xref_data=xref_data,

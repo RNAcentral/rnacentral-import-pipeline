@@ -124,7 +124,7 @@ def select_with_several_genes(
                 description += " (%s)" % suffix
         return description
 
-    regexp = pattern % getter(candidate)
+    regexp = pattern % re.escape(getter(candidate))
     basic = re.sub(regexp, "", candidate.description)
 
     func = getter

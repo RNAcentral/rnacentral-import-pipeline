@@ -302,7 +302,7 @@ def ensembl_proteins_cmd(connections, query, output):
 
 
 @cli.command("compara")
-@click.argument("fasta", default="-", type=click.File("rb"))
+@click.argument("fasta", default="-", type=click.File("r"))
 @click.argument("output", default="compara.csv")
 @format_option
 def ensembl_compara(fasta, output):

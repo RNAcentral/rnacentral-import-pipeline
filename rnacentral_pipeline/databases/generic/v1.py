@@ -14,6 +14,8 @@ limitations under the License.
 """
 
 import collections as coll
+import functools
+import gc
 import itertools as it
 import logging
 
@@ -51,7 +53,10 @@ def secondary_structure(record):
     dot_bracket = record.get("secondary_structure", None)
     if dot_bracket:
         return data.SecondaryStructure(dot_bracket=dot_bracket)
-    return data.SecondaryStructure.empty()
+    return _EMPTY_STRUCTURE
+
+
+_EMPTY_STRUCTURE = data.SecondaryStructure.empty()
 
 
 def xrefs(record):
@@ -170,11 +175,20 @@ def add_organism_preifx(ncrna, suffix):
     commonly used to build nice descriptions.
     """
 
-    prefix = species(ncrna)
-    name = common_name(ncrna)
+    taxon_id = ncrna["taxonId"]
+    if type(taxon_id) is str:
+        return _organism_prefix(taxon_id) + " " + suffix
+    return _organism_prefix.__wrapped__(taxon_id) + " " + suffix
+
+
+@functools.lru_cache(maxsize=None)
+def _organism_prefix(taxon_id):
+    entry = {"taxonId": taxon_id}
+    prefix = species(entry)
+    name = common_name(entry)
     if name:
         prefix += " (%s)" % name
-    return prefix + " " + suffix
+    return prefix
 
 
 def features(record):
@@ -400,25 +414,21 @@ def add_related_by_gene(entries):
 
     updated = []
     for first in entries:
-        related = []
-        for second in entries:
-            if first.accession == second.accession:
-                continue
-
-            related.append(
-                data.RelatedSequence(
-                    sequence_id=second.accession,
-                    relationship="isoform",
-                )
-            )
-
         updated.append(
             attr.evolve(
                 first,
-                related_sequences=first.related_sequences + related,
+                related_sequences=first.related_sequences + _isoforms(first, entries),
             )
         )
     return updated
+
+
+def _isoforms(first, entries):
+    return [
+        data.RelatedSequence(sequence_id=second.accession, relationship="isoform")
+        for second in entries
+        if first.accession != second.accession
+    ]
 
 
 def note_data(record):
@@ -499,27 +509,48 @@ def parse(raw):
     metadata_pubs = raw["metaData"].get("publications", [])
     metadata_refs = [pub.reference(r) for r in metadata_pubs]
 
+    gc_was_enabled = gc.isenabled()
     for gene_id, records in it.groupby(ncrnas, gene):
-        entries = []
-        for r in records:
-            try:
-                entry = as_entry(r, context)
-                if entry is not None:
-                    entries.append(entry)
-                else:
-                    LOGGER.warning("Overlong ID filtered for %s", r["primaryId"])
-            except phy.UnknownTaxonId as e:
-                print("Unknown taxid for %s" % r["primaryId"])
-                print(f"UnknownTaxonId: {e}")
-                continue
-            except phy.FailedTaxonId as e:
-                print("Taxid failed for %s" % r["primaryId"])
-                print(f"FailingTaxonId: {e}")
-                continue
+        gc.disable()
+        try:
+            entries = _gene_entries(gene_id, records, context, metadata_refs)
+        finally:
+            if gc_was_enabled:
+                gc.enable()
+        yield from entries
 
+
+def _gene_entries(gene_id, records, context, metadata_refs):
+    entries = []
+    for r in records:
+        try:
+            entry = as_entry(r, context)
+            if entry is not None:
+                entries.append(entry)
+            else:
+                LOGGER.warning("Overlong ID filtered for %s", r["primaryId"])
+        except phy.UnknownTaxonId as e:
+            print("Unknown taxid for %s" % r["primaryId"])
+            print(f"UnknownTaxonId: {e}")
+            continue
+        except phy.FailedTaxonId as e:
+            print("Taxid failed for %s" % r["primaryId"])
+            print(f"FailingTaxonId: {e}")
+            continue
+
+    isoforms = (
+        [
+            data.RelatedSequence(sequence_id=e.accession, relationship="isoform")
+            for e in entries
+        ]
+        if gene_id
+        else ()
+    )
+    for entry in entries:
         if gene_id:
-            entries = add_related_by_gene(entries)
-
-        for entry in entries:
-            refs = entry.references + metadata_refs
-            yield attr.evolve(entry, references=refs)
+            acc = entry.accession
+            entry.related_sequences.extend(
+                [iso for iso in isoforms if iso.sequence_id != acc]
+            )
+        entry.references.extend(metadata_refs)
+    return entries
