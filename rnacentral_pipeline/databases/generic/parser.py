@@ -13,6 +13,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+import gc
 import json
 import typing as ty
 
@@ -28,7 +29,15 @@ def parse(handle: ty.IO) -> ty.Iterable[Entry]:
     The file can contain data in any of the accepted versions.
     """
 
-    data = json.load(handle)
+    # Loading allocates the whole document's dicts and lists at once, which
+    # only triggers cyclic GC passes that find nothing to free.
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        data = json.load(handle)
+    finally:
+        if gc_was_enabled:
+            gc.enable()
     if not data:
         raise ValueError("No data loaded")
     if not data["data"]:
