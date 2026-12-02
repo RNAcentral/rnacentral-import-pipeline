@@ -39,6 +39,7 @@ include { sgd } from './databases/sgd'
 include { sgd_coding } from './databases/sgd_coding'
 include { silva } from './databases/silva'
 include { snodb } from './databases/snodb'
+include { snopy } from './databases/snopy'
 include { snorna_database } from './databases/snorna_database'
 include { tarbase } from './databases/tarbase'
 include { tmrna } from './databases/tmrna'
@@ -118,6 +119,7 @@ workflow parse_databases {
       sgd_coding(),
       silva(context),
       snodb(),
+      snopy(),
       snorna_database(),
       tarbase(),
       tmrna(),
