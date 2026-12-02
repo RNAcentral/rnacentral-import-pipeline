@@ -21,14 +21,14 @@ $$
 DELETE FROM rnc_sequence_features features
 USING load_repeatmasker_features regions
 WHERE
-  regions.urs = features.upi
+  regions.urs = features.urs
   and regions.taxid = features.taxid
   and features.feature_name = 'repeatmasker_region'
 ;
 $$,
 $$
 INSERT INTO rnc_sequence_features (
-  upi,
+  urs,
   taxid,
   "start",
   "stop",
@@ -43,7 +43,7 @@ SELECT
   'repeatmasker_region',
   metadata
 from load_repeatmasker_features
-) ON CONFLICT (upi, taxid, accession, start, stop, feature_name) DO UPDATE
+) ON CONFLICT (urs, taxid, accession, start, stop, feature_name) DO UPDATE
 SET
   metadata = excluded.metadata;
 $$,

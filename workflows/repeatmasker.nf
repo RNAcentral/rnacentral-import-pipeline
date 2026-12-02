@@ -62,8 +62,8 @@ process parse_results {
   tuple path(sequences), path(repeatmasker_out)
 
   output:
-  path('results.csv'), emit: results
-  path('features.csv'), emit: features
+  path("results.${params.writer_format}"), emit: results
+  path("features.${params.writer_format}"), emit: features
 
   script:
   """
@@ -75,19 +75,31 @@ process store_results {
   memory 9.GB
 
   input:
-  path('repeatmasker-results*.csv')
-  path('repeatmasker-features*.csv')
+  path("repeatmasker-results*.${params.writer_format}")
+  path("repeatmasker-features*.${params.writer_format}")
   path(result_ctl)
   path(feature_ctl)
+  path(result_post_load)
+  path(feature_post_load)
 
   when:
   params.repeatmasker?.load
 
   script:
-  """
-  split-and-load $result_ctl 'repeatmasker-results*.csv' ${params.import_data.chunk_size} repeatmasker-results
-  split-and-load $feature_ctl 'repeatmasker-features*.csv' ${params.import_data.chunk_size} repeatmasker-features
-  """
+  if (params.writer_format == 'parquet')
+    """
+    load-parquet load_repeatmasker 'repeatmasker-results*.parquet' \\
+      --truncate \\
+      --post-load $result_post_load
+    load-parquet load_repeatmasker_features 'repeatmasker-features*.parquet' \\
+      --truncate \\
+      --post-load $feature_post_load
+    """
+  else
+    """
+    split-and-load $result_ctl 'repeatmasker-results*.csv' ${params.import_data.chunk_size} repeatmasker-results
+    split-and-load $feature_ctl 'repeatmasker-features*.csv' ${params.import_data.chunk_size} repeatmasker-features
+    """
 }
 
 workflow repeatmasker {
@@ -100,6 +112,8 @@ workflow repeatmasker {
     def query = file(params.repeatmasker.query)
     def result_ctl = file('files/repeatmasker/repeatmasker.ctl')
     def feature_ctl = file('files/repeatmasker/features.ctl')
+    def result_post_load = file('files/repeatmasker/results-post-load.sql')
+    def feature_post_load = file('files/repeatmasker/features-post-load.sql')
 
     channel.of('ready') \
       | build_ranges \
@@ -113,7 +127,7 @@ workflow repeatmasker {
     parse_results.out.results | collect | set { results }
     parse_results.out.features | collect | set { features }
 
-    store_results(results, features, result_ctl, feature_ctl)
+    store_results(results, features, result_ctl, feature_ctl, result_post_load, feature_post_load)
     results | map { _r -> 'repeatmasker done' } | first | set { done }
     }
   emit: done

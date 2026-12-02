@@ -17,9 +17,14 @@ limitations under the License.
 
 import json
 import typing as ty
+from contextlib import contextmanager
+from pathlib import Path
 
 import attr
 from attr.validators import instance_of as is_a
+
+from rnacentral_pipeline import schemas, writers
+from rnacentral_pipeline.parquet_writers import TypedParquetWrapper
 
 
 @attr.s()
@@ -98,3 +103,22 @@ class RepeatmaskerWriter:
             self.results.writerow(result.writeable())
             for region in regions:
                 self.features.writerow(region.writeable())
+
+
+_FIELD_SCHEMAS = {
+    "results": schemas.REPEATMASKER_RESULTS,
+    "features": schemas.REPEATMASKER_FEATURES,
+}
+
+
+@contextmanager
+def parquet_writer(path: Path) -> ty.Iterator[RepeatmaskerWriter]:
+    """
+    Open a :class:`RepeatmaskerWriter` whose ``results`` and ``features``
+    tables stream typed Parquet files under ``path``.
+    """
+    with writers.build_parquet(RepeatmaskerWriter, path, _FIELD_SCHEMAS) as raw:
+        yield RepeatmaskerWriter(
+            results=TypedParquetWrapper(raw.results, schemas.REPEATMASKER_RESULTS),
+            features=TypedParquetWrapper(raw.features, schemas.REPEATMASKER_FEATURES),
+        )

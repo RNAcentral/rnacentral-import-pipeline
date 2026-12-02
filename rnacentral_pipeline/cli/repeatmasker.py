@@ -17,6 +17,8 @@ from pathlib import Path
 
 import click
 
+from rnacentral_pipeline.output_format import format_option, is_parquet
+from rnacentral_pipeline.repeatmasker import data as repeatmasker_data
 from rnacentral_pipeline.repeatmasker import parser
 from rnacentral_pipeline.repeatmasker.data import RepeatmaskerWriter
 from rnacentral_pipeline.writers import build
@@ -34,11 +36,18 @@ def cli():
 @click.argument("sequences", type=click.Path())
 @click.argument("repeatmasker_out", type=click.Path())
 @click.argument("output", type=click.Path())
+@format_option
 def parse(sequences, repeatmasker_out, output):
     """
     Parse a RepeatMasker .out file against the scanned SEQUENCES FASTA, writing
-    results.csv (per-URS presence) and features.csv (per-region coordinates).
+    results (per-URS presence) and features (per-region coordinates) as csv or
+    parquet.
     """
     data = parser.parse(Path(sequences), Path(repeatmasker_out))
-    with build(RepeatmaskerWriter, Path(output)) as wtr:
+    out_path = Path(output)
+    if is_parquet():
+        opener = repeatmasker_data.parquet_writer(out_path)
+    else:
+        opener = build(RepeatmaskerWriter, out_path)
+    with opener as wtr:
         wtr.write(data)
