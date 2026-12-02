@@ -17,6 +17,7 @@ limitations under the License.
 import asyncio
 import collections as coll
 import logging
+import time
 import typing as ty
 
 import requests
@@ -26,7 +27,11 @@ from retry import retry
 from throttler import throttle
 
 from rnacentral_pipeline.databases.pdb import helpers
-from rnacentral_pipeline.databases.pdb.data import ChainInfo, ReferenceMapping
+from rnacentral_pipeline.databases.pdb.data import (
+    ChainInfo,
+    ModificationMapping,
+    ReferenceMapping,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -48,6 +53,7 @@ CHAIN_QUERY_COLUMNS = {
 }
 
 PDBE_SEARCH_URL = "https://www.ebi.ac.uk/pdbe/search/pdb/select"
+PDBE_REQUESTS_PER_SECOND = 10
 
 
 class MissingPdbs(Exception):
@@ -191,14 +197,22 @@ def rna_chains(
     return rna_chains
 
 
+def _post_ids(url: str, ids: ty.Iterable[str]) -> requests.Response:
+    # Sleeping before each post keeps every batch loop under the PDBe rate limit
+    time.sleep(1 / PDBE_REQUESTS_PER_SECOND)
+    return requests.post(
+        url,
+        data=",".join(ids),
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+
+
 @retry(requests.HTTPError, tries=5, delay=1)
-@throttle(rate_limit=10, period=1.0)
 async def fetch_pdbe_publications(pdb_ids: ty.Iterable[str]) -> ReferenceMapping:
     url = "https://www.ebi.ac.uk/pdbe/api/pdb/entry/publications/"
     mapping = coll.defaultdict(list)
     for subset in chunked(pdb_ids, 200):
-        post_data = ",".join(subset)
-        response = requests.post(url, data=post_data)
+        response = _post_ids(url, subset)
         response.raise_for_status()
         for pdb_id, refs in response.json().items():
             for ref in refs:
@@ -216,3 +230,19 @@ def references(chain_info: ty.Iterable[ChainInfo]) -> ReferenceMapping:
     }
     """
     return asyncio.run(fetch_pdbe_publications({c.pdb_id for c in chain_info}))
+
+
+def modified_residues(pdb_ids: ty.Iterable[str]) -> ModificationMapping:
+    url = "https://www.ebi.ac.uk/pdbe/api/pdb/entry/modified_AA_or_NA/"
+    mapping = coll.defaultdict(list)
+    for subset in chunked(sorted({p.lower() for p in pdb_ids}), 200):
+        response = _post_ids(url, subset)
+        # PDBe answers 404 when no entry in the batch has a modified residue
+        if response.status_code == 404:
+            continue
+        response.raise_for_status()
+        for pdb_id, residues in response.json().items():
+            for residue in residues:
+                key = (pdb_id.lower(), residue["chain_id"], residue["entity_id"])
+                mapping[key].append(residue)
+    return dict(mapping)
