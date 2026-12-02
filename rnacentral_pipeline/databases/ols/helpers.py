@@ -18,24 +18,31 @@ import itertools as it
 import operator as op
 from pathlib import Path
 
+import polars as pl
+
 from rnacentral_pipeline import schemas
 from rnacentral_pipeline.parquet_writers import row_writer
+from rnacentral_pipeline.utils import read_table
 
 from . import fetch
 
 
-def parse_file(handle):
-    reader = csv.reader(handle)
-    seen = set()
-    for line in reader:
-        if line[0] in seen:
-            continue
-        yield fetch.term(line[0])
-        seen.add(line[0])
+def merge_term_ids(paths) -> list[str]:
+    """
+    Merge term id files (headerless CSV, Parquet, or ``-`` for stdin; first
+    column is the term id) into one sorted, de-duplicated list.
+    """
+    frames = [
+        df.select(pl.first().alias("id")) for df in map(read_table, paths) if df.width
+    ]
+    if not frames:
+        return []
+    merged = pl.concat(frames).drop_nulls().unique().sort("id")
+    return merged.get_column("id").to_list()
 
 
-def process_term_file(term_handle, output):
-    data = parse_file(term_handle)
+def process_term_files(paths, output):
+    data = map(fetch.term, merge_term_ids(paths))
     data = map(op.methodcaller("writeables"), data)
     data = it.chain.from_iterable(data)
     with row_writer(

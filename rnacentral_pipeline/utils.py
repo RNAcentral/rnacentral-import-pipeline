@@ -14,7 +14,28 @@ limitations under the License.
 """
 
 import pickle
+import sys
 import threading
+
+import polars as pl
+
+
+def read_table(path) -> pl.DataFrame:
+    """
+    Read a headerless CSV, a Parquet file, or ``-`` (CSV on stdin) into an
+    all-string frame with positional ``column_N`` names. Empty input gives a
+    zero-width frame. Lets the Nextflow glue take either ``writer_format``.
+    """
+    path = str(path)
+    if path.endswith(".parquet"):
+        df = pl.read_parquet(path)
+    else:
+        src = sys.stdin.buffer if path == "-" else path
+        df = pl.read_csv(
+            src, has_header=False, infer_schema=False, raise_if_empty=False
+        )
+    df.columns = [f"column_{i}" for i in range(df.width)]
+    return df.select(pl.all().cast(pl.String))
 
 
 def pickle_stream(stream, handle, *args, **kwargs):
@@ -37,7 +58,7 @@ class Cacheable:
         self.done = False
         self.result = None
         self.lock = threading.RLock()
-        ## This needs to be a re-rntrant lock so it is only 
+        ## This needs to be a re-rntrant lock so it is only
         ## release by the coroutine that acquired it
 
     def __await__(self):
@@ -48,9 +69,10 @@ class Cacheable:
             self.done = True
             return self.result
 
+
 def cacheable(f):
     def wrapped(*args, **kwargs):
         r = f(*args, **kwargs)
         return Cacheable(r)
-    return wrapped
 
+    return wrapped

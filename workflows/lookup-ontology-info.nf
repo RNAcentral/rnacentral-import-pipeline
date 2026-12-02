@@ -3,8 +3,8 @@ process lookup {
   maxRetries 3
 
   input:
-  // CSV (legacy) or Parquet (writer_format=parquet) emissions of terms; the
-  // ontology lookup is text-based, so decode parquet to CSV before merging.
+  // CSV (legacy) or Parquet (writer_format=parquet) emissions of terms;
+  // `rnac ols lookup-terms` reads either and merges/dedups them itself.
   // Brace globs are illegal as *staging* names: nextflow substitutes the index
   // but leaves {csv,parquet} literal, and the shell expands it into two ln
   // targets. Use the active format, as everywhere else.
@@ -15,17 +15,7 @@ process lookup {
 
   script:
   """
-  set -o pipefail
-
-  : > merged-terms.csv
-  for f in terms*.csv; do
-    [ -e "\$f" ] && cat "\$f" >> merged-terms.csv
-  done
-  for f in terms*.parquet; do
-    [ -e "\$f" ] && parquet-to-csv "\$f" >> merged-terms.csv
-  done
-  sort -u merged-terms.csv >> unique-terms.txt
-  rnac ols lookup-terms unique-terms.txt ontology_terms.${params.writer_format}
+  rnac ols lookup-terms terms*.${params.writer_format} ontology_terms.${params.writer_format}
   """
 }
 

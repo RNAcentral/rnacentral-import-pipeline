@@ -30,8 +30,12 @@ def cli():
 
 
 @cli.command("lookup-terms")
-@click.argument("terms", type=click.File("r"))
+@click.argument("terms", nargs=-1, required=True)
 @click.argument("output", type=click.Path())
 @format_option
 def ontologies_lookup_terms(terms, output):
-    ols.process_term_file(terms, Path(output))
+    """
+    Look up every distinct term id in TERMS (headerless CSV, Parquet or -)
+    and write their OLS metadata to OUTPUT.
+    """
+    ols.process_term_files(terms, Path(output))

@@ -1,27 +1,17 @@
 process merge_and_split_all_publications {
   input:
   // Inputs may arrive as either CSV (legacy) or Parquet (writer_format=parquet),
-  // depending on what the upstream parsers emitted. The downstream lookup
-  // stays text-based, so we decode any parquet inputs to CSV before merging.
+  // depending on what the upstream parsers emitted; split-ids reads either.
   // Staging name, not a glob: see lookup-ontology-info.nf.
   path("ref_ids*.${params.writer_format}")
 
   output:
-  path('split-refs/*.csv')
+  // No ids at all -> no chunks, so nothing to look up.
+  path('split-refs/*.parquet', optional: true)
 
   script:
   """
-  set -o pipefail
-
-  mkdir split-refs
-  : > all-ids
-  for f in ref_ids*.csv; do
-    [ -e "\$f" ] && cat "\$f" >> all-ids
-  done
-  for f in ref_ids*.parquet; do
-    [ -e "\$f" ] && parquet-to-csv "\$f" >> all-ids
-  done
-  split --additional-suffix=".csv" --number l/${params.lookup_publications.maxForks} all-ids split-refs/refs
+  rnac europepmc split-ids --chunks ${params.lookup_publications.maxForks} split-refs ref_ids*.${params.writer_format}
   """
 }
 

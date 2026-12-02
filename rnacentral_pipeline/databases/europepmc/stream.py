@@ -18,21 +18,41 @@ import csv
 import logging
 from pathlib import Path
 
+import polars as pl
+
 from rnacentral_pipeline import schemas
 from rnacentral_pipeline.databases.europepmc import fetch
 from rnacentral_pipeline.databases.helpers.publications import reference
 from rnacentral_pipeline.output_format import is_parquet
 from rnacentral_pipeline.parquet_writers import typed_parquet_writer
+from rnacentral_pipeline.utils import read_table
 
 from . import xml
 
 LOGGER = logging.getLogger(__name__)
 
 
-def load_ids(handle, column):
+def split_ids(paths, out_dir, chunks):
+    """
+    Merge ref id files (headerless CSV or Parquet, id in the first column),
+    drop duplicate rows and write up to ``chunks`` Parquet files to
+    ``out_dir``. Rows are partitioned by id hash, so each id is looked up in
+    only one chunk; empty partitions are not written.
+    """
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    frames = [df for df in map(read_table, paths) if df.width]
+    if not frames:
+        return
+    merged = pl.concat(frames).unique()
+    merged = merged.with_columns(_part=pl.col("column_0").hash() % chunks)
+    for i, part in enumerate(merged.partition_by("_part", include_key=False)):
+        part.write_parquet(out / f"refs{i}.parquet")
+
+
+def load_ids(path, column):
     data = coll.defaultdict(list)
-    reader = csv.reader(handle)
-    for row in reader:
+    for row in read_table(path).fill_null("").iter_rows():
         key = reference(row[column])
         rest = [d for i, d in enumerate(row) if i != column]
         data[key].append(rest)
