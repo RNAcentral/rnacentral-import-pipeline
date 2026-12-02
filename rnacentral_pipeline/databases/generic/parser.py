@@ -47,6 +47,6 @@ def parse(handle: ty.IO) -> ty.Iterable[Entry]:
     if not version:
         raise ValueError("Must specify a schema version in metadata")
 
-    if semver.match(version, "<=2.0.0"):
+    if semver.Version.parse(version).match("<=2.0.0"):
         return v1.parse(data)
     raise ValueError("Unknown schema version: %s" % version)
