@@ -77,6 +77,7 @@ from rnacentral_pipeline.cli import (
     sgd,
     silva,
     snodb,
+    snopy,
     snorna_database,
     stopfree,
     tarbase,
@@ -170,6 +171,7 @@ cli.add_command(search_export.cli)
 cli.add_command(sgd.cli)
 cli.add_command(silva.cli)
 cli.add_command(snodb.cli)
+cli.add_command(snopy.cli)
 cli.add_command(snorna_database.cli)
 cli.add_command(stopfree.cli)
 cli.add_command(tarbase.cli)
