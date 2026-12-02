@@ -15,6 +15,7 @@ limitations under the License.
 
 import asyncio
 import datetime as dt
+import time
 
 import pytest
 
@@ -22,8 +23,9 @@ from rnacentral_pipeline.databases.pdb import fetch
 
 
 class FakeResponse:
-    def __init__(self, payload):
+    def __init__(self, payload, status_code=200):
         self._payload = payload
+        self.status_code = status_code
 
     def raise_for_status(self):
         pass
@@ -61,6 +63,80 @@ def test_fetch_range_skips_docs_missing_chain_id(monkeypatch):
 
     assert len(result) == 1
     assert result[0].pdb_id == "1s72"
+
+
+def test_modified_residues_are_keyed_by_chain(monkeypatch):
+    residue = {"chain_id": "A", "entity_id": 1, "residue_number": 10}
+    payload = {"1evv": [residue]}
+    monkeypatch.setattr(
+        fetch.requests, "post", lambda url, **kwargs: FakeResponse(payload)
+    )
+
+    result = fetch.modified_residues(["1EVV"])
+
+    assert result == {("1evv", "A", 1): [residue]}
+
+
+def test_modified_residues_treats_not_found_as_no_modifications(monkeypatch):
+    monkeypatch.setattr(
+        fetch.requests, "post", lambda url, **kwargs: FakeResponse({}, status_code=404)
+    )
+
+    assert fetch.modified_residues(["1cq5"]) == {}
+
+
+def test_modified_residues_sends_ids_as_form_data(monkeypatch):
+    # PDBe parses an untyped POST body as JSON and rejects a plain id list
+    sent = {}
+
+    def post(url, **kwargs):
+        sent.update(kwargs)
+        return FakeResponse({})
+
+    monkeypatch.setattr(fetch.requests, "post", post)
+
+    fetch.modified_residues(["1evv"])
+
+    assert sent["headers"]["Content-Type"] == "application/x-www-form-urlencoded"
+
+
+def test_publications_sends_ids_as_form_data(monkeypatch):
+    # Without this PDBe answers 422 and the CLI silently drops all references
+    sent = {}
+
+    def post(url, **kwargs):
+        sent.update(kwargs)
+        return FakeResponse({})
+
+    monkeypatch.setattr(fetch.requests, "post", post)
+
+    asyncio.run(fetch.fetch_pdbe_publications(["1evv"]))
+
+    assert sent["headers"]["Content-Type"] == "application/x-www-form-urlencoded"
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        fetch.modified_residues,
+        lambda ids: asyncio.run(fetch.fetch_pdbe_publications(ids)),
+    ],
+)
+def test_pdbe_posts_are_rate_limited(monkeypatch, call):
+    # The old @throttle limited calls to the function, not the posts inside it
+    sent_at = []
+
+    def post(url, **kwargs):
+        sent_at.append(time.monotonic())
+        return FakeResponse({})
+
+    monkeypatch.setattr(fetch.requests, "post", post)
+
+    call([f"{i:04d}" for i in range(401)])
+
+    gaps = [b - a for a, b in zip(sent_at, sent_at[1:])]
+    assert len(sent_at) == 3
+    assert min(gaps) >= 1 / fetch.PDBE_REQUESTS_PER_SECOND
 
 
 def test_chains_warns_instead_of_raising_on_missing_ids(monkeypatch, caplog):
