@@ -431,7 +431,10 @@ mod tests {
         match file {
             FileTypes::Base => base(base_id),
             FileTypes::Precompute => precompute(pre_id, so),
-            FileTypes::QaStatus | FileTypes::R2dt | FileTypes::PublicationCount => optional(1),
+            FileTypes::QaStatus
+            | FileTypes::R2dt
+            | FileTypes::PublicationCount
+            | FileTypes::Repeatmasker => optional(1),
             FileTypes::SoTermTree => SO_TREE.to_string(),
             _ => multiple(1),
         }
