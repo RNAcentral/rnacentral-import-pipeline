@@ -14,17 +14,11 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-import re
 import typing as ty
-
-import requests
-import six
-from sqlitedict import SqliteDict
 
 import rnacentral_pipeline.databases.helpers.phylogeny as phy
 import rnacentral_pipeline.databases.helpers.publications as pub
 from rnacentral_pipeline.databases import data
-from rnacentral_pipeline.databases.ncbi.taxonomy import TaxonomyEntry
 
 
 class InvalidDotBracket(Exception):
@@ -34,36 +28,6 @@ class InvalidDotBracket(Exception):
     """
 
     pass
-
-
-def extract_download_urls(base_url, text):
-    """
-    Given a chunk of text returned by the main GtRNAdb RNAcentral download url
-    (http://trna.ucsc.edu/download/RNAcentral/) this can pull out the URLs that
-    represent the filenames to download.
-    """
-
-    data = []
-    for line in text.split("\n"):
-        # I am aware of how awful it is to parse HTML via regex, but I long for
-        # the return of the elder gods and I'm doing my part to bring them
-        # back.
-        if "/icons/compressed.gif" in line:
-            match = re.search('href="([^"]+)"', line)
-            assert match
-            filename = match.group(1)
-            data.append((filename, six.moves.urllib_parse.urljoin(base_url, filename)))
-    assert data, "Given text contained now downloadable urls"
-    return data
-
-
-def downloadable_files(base_url):
-    """
-    Determine all remote files to download.
-    """
-
-    response = requests.get(base_url)
-    return extract_download_urls(base_url, response.text)
 
 
 def url(data):
@@ -102,16 +66,6 @@ def chromosome(location):
 def taxid(data: ty.Dict[str, str]) -> int:
     _, taxid = data["taxonId"].split(":", 1)
     return int(taxid)
-
-
-def lineage(taxonomy: SqliteDict, data):
-    """
-    Get a standardized lineage for the given taxon id.
-    """
-    ncbi_taxid = taxid(data)
-    if str(ncbi_taxid) in taxonomy:
-        return taxonomy[ncbi_taxid].lineage
-    return phy.lineage(ncbi_taxid)
 
 
 _species_cache = {}
@@ -166,7 +120,7 @@ def dot_bracket(data):
     GtRNAdb uses. That is turn '>>..<<' to '((..))'.
     """
 
-    transformed = data["secondary_structure"].replace(">", "(").replace("<", ")")
+    transformed = data["secondaryStructure"].replace(">", "(").replace("<", ")")
 
     if set(transformed) != set("(.)"):
         raise InvalidDotBracket("Unexpected characters in %s" % transformed)

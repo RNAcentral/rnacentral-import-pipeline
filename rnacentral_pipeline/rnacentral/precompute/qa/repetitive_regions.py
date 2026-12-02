@@ -20,8 +20,7 @@ NAME = "from_repetitive_region"
 
 
 def validate(sequence: Sequence) -> QaResult:
-    if sequence.from_repeat is None:
-        return QaResult.null(NAME)
+    # No RepeatMasker result counts as ok: the QA column is NOT NULL.
     if not sequence.from_repeat:
         return QaResult.ok(NAME)
     message = "This sequence overlaps a repetitive region, as annotated by RepeatMasker"

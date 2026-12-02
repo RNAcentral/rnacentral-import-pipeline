@@ -27,33 +27,6 @@ from Bio import SeqIO
 
 from rnacentral_pipeline.databases.data import RibovoreResult
 
-TRNAS = {
-    "SO:0000254",
-    "SO:0000259",
-    "SO:0000268",
-    "SO:0000260",
-    "SO:0000266",
-    "SO:0000256",
-    "SO:0000270",
-    "SO:0000261",
-    "SO:0000273",
-    "SO:0000272",
-    "SO:0000258",
-    "SO:0000263",
-    "SO:0000269",
-    "SO:0000264",
-    "SO:0000271",
-    "SO:0005857",
-    "SO:0000766",
-    "SO:0000265",
-    "SO:0000257",
-    "SO:0001036",
-    "SO:0000262",
-    "SO:0001172",
-    "SO:0002129",
-    "SO:0000267",
-}
-
 SO_RNA_NAME_LOOKUP = {
     "SO:0000254": "alanyl_tRNA",
     "SO:0000259": "glutaminyl_tRNA",
@@ -89,7 +62,7 @@ SO_RNA_NAME_LOOKUP = {
     "SO:0002128": "mt_rRNA",
     "SO:0000407": "cytosolic_18S_rRNA",
     "SO:0002345": "mt_LSU_rRNA",
-    "SO:0002344": "mt_SSU_rrNA",
+    "SO:0002344": "mt_SSU_rRNA",
     "SO:0001001": "cytosolic_23S_rRNA",
     "SO:0000391": "U1_snRNA",
     "SO:0000392": "U2_snRNA",  # below here added...
@@ -156,6 +129,10 @@ SO_RNA_NAME_LOOKUP = {
 """
 
 
+RIBOVISION_LSU = {"LSU", "23S", "25S", "28S"}
+RIBOVISION_SSU = {"SSU", "12S", "16S", "18S"}
+
+
 @enum.unique
 class Source(enum.Enum):
     crw = enum.auto()
@@ -215,11 +192,6 @@ class ModelInfo(object):
             self.length,
             self.basepairs,
         ]
-
-    def fraction_paired(self) -> ty.Optional[float]:
-        if self.length is not None and self.basepairs is not None:
-            return float(self.basepairs) / float(self.length)
-        return None
 
 
 @attr.s(hash=True)
@@ -292,12 +264,7 @@ class R2DTResultInfo(object):
     def source_directory(self) -> Path:
         base = (self.path / "..").resolve()
         if self.source == Source.ribovision:
-            parts = self.model_name.split("_", 3)
-            if parts[1] == "LSU":
-                return base / "ribovision-lsu"
-            elif parts[1] == "SSU":
-                return base / "ribovision-ssu"
-            raise ValueError("Could not find correct data path: %s" % parts)
+            return self.__ribovision_directory__(base)
 
         if self.source == Source.rfam and self.model_name in {"RF00005", "tRNA"}:
             return base / "RF00005"
@@ -353,9 +320,22 @@ class R2DTResultInfo(object):
     def has_hit_info(self):
         return self.has_ribovore()
 
+    def __ribovision_directory__(self, base: Path) -> Path:
+        # Names are mostly {species}_{LSU,SSU}_3D but some name the rRNA instead
+        # (cSO_23S_3D), so match the subunit then fall back to what's on disk.
+        parts = set(self.model_name.split("_"))
+        if parts & RIBOVISION_LSU:
+            return base / "ribovision-lsu"
+        if parts & RIBOVISION_SSU:
+            return base / "ribovision-ssu"
+        for name in ["ribovision-lsu", "ribovision-ssu"]:
+            if any((base / name).glob(f"{self.urs}*.overlaps")):
+                return base / name
+        raise ValueError("Could not find correct data path: %s" % self.model_name)
+
     def __filename__(self, extension):
         if self.source == Source.gtrnadb and extension == "fasta":
-            return f"{self.urs}-{self.model_name.replace('-','_')}.{extension}"
+            return f"{self.urs}-{self.model_name.replace('-', '_')}.{extension}"
         if self.source == Source.rfam and not self.model_name.startswith("RF"):
             if extension == "fasta":
                 return f"{self.urs}-{self.model_alias}.{extension}"
@@ -480,21 +460,6 @@ class ShowInfo:
             sequence_length=raw["sequence_length"],
             modeled_length=raw["modeled_length"],
             modeled_basepairs=raw["modeled_basepairs"],
-        )
-
-    @classmethod
-    def from_result(cls, result: R2DTResult) -> ShowInfo:
-        assert result.model_length is not None, "Cannot show without length"
-        assert result.model_basepairs is not None, "Cannot show without bps"
-
-        return cls(
-            urs=result.urs,
-            model_id=result.model_id,
-            model_length=result.model_length,
-            model_basepairs=result.model_basepairs,
-            sequence_length=result.sequence_length,
-            modeled_length=result.modeled_length(),
-            modeled_basepairs=result.basepair_count(),
         )
 
     def observed_paired(self) -> float:

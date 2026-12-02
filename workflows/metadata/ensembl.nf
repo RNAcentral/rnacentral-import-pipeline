@@ -1,30 +1,32 @@
 process assemblies {
-  when:
-  params.databases.ensembl?.vertebrates?.run
+  // Read species.json from /nfs, which only a datamover node sees, instead of the flaky FTP.
+  queue 'datamover'
+  containerOptions "${params.common_container} --bind /nfs:/nfs"
 
   input:
-  path(connections)
-  path(query)
   path(examples)
-  path(known)
 
   output:
-  path('*.csv')
+  path('*.{csv,parquet}')
+
+  when:
+  params.databases.ensembl?.run
 
   script:
   """
-  rnac ensembl assemblies $connections $query $examples $known
+  wget -O ucsc.json https://api.genome.ucsc.edu/list/ucscGenomes
+  rnac ensembl assemblies --location '${params.databases.ensembl.nfs_path}/species.json' $examples ucsc.json assemblies.${params.writer_format}
   """
 }
 
 process fetch_compara {
-  when: { params.databases.ensembl?.vertebrates?.run }
-
   errorStrategy 'retry'
   maxRetries 10
 
   output:
   path('*.nt.fasta.gz')
+
+  when: params.databases.ensembl?.metadata?.run || params.databases.ensembl?.compara?.run
 
   script:
   """
@@ -40,90 +42,52 @@ process process_compara {
   path(gz)
 
   output:
-  path('compara.csv')
+  path("compara.${params.writer_format}")
 
   script:
+  def out = "compara.${params.writer_format}"
   """
-  zcat $gz | rnac ensembl compara - compara.csv
+  zcat $gz | rnac ensembl compara - $out
   """
 }
 
 process proteins {
-  when: { params.databases.ensembl?.vertebrates?.run || params.databases.tarbase?.run || params.databases.lncbase?.run }
-
   input:
   path(connections)
   path(query)
 
   output:
-  path('proteins.csv')
+  path("proteins.${params.writer_format}")
+
+  when: params.databases.ensembl?.metadata?.run || params.databases.tarbase?.run || params.databases.lncbase?.run
 
   script:
   """
-  rnac ensembl proteins $connections $query proteins.csv
-  """
-}
-
-process coordinate_systems {
-  when: { params.databases.ensembl?.vertebrates?.run }
-
-  errorStrategy 'retry'
-  maxRetries 10
-
-  input:
-  path(connections)
-  path(query)
-
-  output:
-  path('coordinate_systems.csv')
-
-  script:
-  """
-  rnac ensembl coordinate-systems $connections $query coordinate_systems.csv
-  """
-}
-
-process karyotypes {
-  when: { params.databases.ensembl?.vertebrates?.run }
-
-  errorStrategy 'retry'
-  maxRetries 10
-
-  output:
-  path('karyotypes.csv')
-
-  script:
-  """
-  rnac ensembl karyotypes karyotypes.csv
+  rnac ensembl proteins $connections $query proteins.${params.writer_format}
   """
 }
 
 workflow compara {
-  emit: data
   main:
     fetch_compara | flatten | process_compara | set { data }
+  emit: data
 }
 
 workflow ensembl {
-  emit: data
   main:
-    Channel.fromPath('config/databases.json') | set { conn }
+    channel.fromPath('config/databases.json') | set { conn }
 
-    Channel.fromPath('files/import-data/ensembl/proteins.sql') | set { protein_sql }
-    Channel.fromPath('files/import-data/ensembl/coordinate-systems.sql') | set { coordinate_systems_sql }
+    channel.fromPath('files/import-data/ensembl/proteins.sql') | set { protein_sql }
 
-    Channel.fromPath('files/import-data/ensembl/assemblies.sql') | set { assemblies_sql }
-    Channel.fromPath('files/import-data/ensembl/example-locations.json') | set { examples }
-    Channel.fromPath('files/import-data/ensembl/known-assemblies.sql') | set { known }
+    channel.fromPath('files/import-data/ensembl/example-locations.json') | set { examples }
 
-    Channel.empty() \
+    channel.empty() \
     | mix(
-      assemblies(conn, assemblies_sql, examples, known),
-      coordinate_systems(conn, coordinate_systems_sql),
+      assemblies(examples),
       proteins(conn, protein_sql),
-      karyotypes(),
       compara(),
     ) \
     | flatten \
     | set { data }
+  emit: data
 }

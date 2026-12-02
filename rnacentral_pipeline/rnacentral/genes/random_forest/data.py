@@ -12,6 +12,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 """
+
 import hashlib
 import io
 import multiprocessing as mp
@@ -43,7 +44,7 @@ QUERY = """
 select
 region_name,
 sr.id as region_id,
-urs_taxid,
+sr.urs_taxid,
 assembly_id,
 chromosome,
 region_start,
@@ -56,9 +57,11 @@ so_rna_type as so_type
 
 from rnc_sequence_regions_active sr
 join rnc_sequence_exons ex on ex.region_id = sr.id
-join rnc_rna_precomputed pc on pc.id = sr.urs_taxid
+join rnc_rna_precomputed pc on pc.urs_taxid = sr.urs_taxid
 
 where pc.taxid = %s
+-- Ensembl coding mRNAs and UTRs would merge into, and reshape, the ncRNA genes
+and coalesce(pc.so_rna_type, '') not in ('SO:0000234', 'SO:0000204', 'SO:0000205')
 """
 
 
@@ -141,7 +144,13 @@ type_scores = {
     "R2DT": 100,  ## Can be very specific
 }
 
-so_graph = obo.read_obo(SO_ONTOLOGY_URL)
+
+@lru_cache()
+def get_so_graph():
+    # Lazy: every `rnac` command imports this module (cli/genes -> classify ->
+    # here), so an import-time fetch broke commands that never use the ontology.
+    return obo.read_obo(SO_ONTOLOGY_URL)
+
 
 # Generic "ncRNA" SO term. Any SO id we can't find in the loaded ontology
 # (renamed/removed across SO releases, or never present) gets short-circuited
@@ -155,7 +164,7 @@ def normalize_so_type(so_type):
     None and any id that is not a node in so_graph collapse to the generic
     ncRNA term, which is guaranteed to be present.
     """
-    if so_type is not None and so_type in so_graph:
+    if so_type is not None and so_type in get_so_graph():
         return so_type
     return GENERIC_NCRNA
 
@@ -845,11 +854,16 @@ def get_accessions(urs_taxids, db_str):
                 (urs_taxids,),
             )
 
-            accessions = pl.DataFrame(cur.fetchall(), schema={"urs_taxid": pl.String,
-                                                              "database": pl.String,
-                                                              "description": pl.String,
-                                                              "rna_type": pl.String,
-                                                              "cm_overlap": pl.Float64})
+            accessions = pl.DataFrame(
+                cur.fetchall(),
+                schema={
+                    "urs_taxid": pl.String,
+                    "database": pl.String,
+                    "description": pl.String,
+                    "rna_type": pl.String,
+                    "cm_overlap": pl.Float64,
+                },
+            )
         conn.commit()
         return accessions
     except Exception as e:
@@ -873,7 +887,6 @@ def get_cm_hits(urs_taxids, db_str):
     def get_rfam():
         conn = pg.connect(db_str)
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
-
             cur.execute(
                 """
                     WITH g(urs_taxid, urs) AS (
@@ -998,13 +1011,14 @@ def calculate_type_specificity(so_type):
     # rather than blowing up (NodeNotFound) or being heavily penalised.
     so_type = normalize_so_type(so_type)
     try:
-        return nx.shortest_path_length(so_graph, so_type, "SO:0000673")
+        return nx.shortest_path_length(get_so_graph(), so_type, "SO:0000673")
     except (nx.NetworkXNoPath, nx.NodeNotFound):
         return -1000
 
 
 def calculate_description_score(args):
-    db_score = description_scores.get(args["database"], 0)
+    database = args["database"]
+    db_score = description_scores.get(database, 0)
     entropy_score = utils.entropy(args["description"])
     return db_score + entropy_score
 
@@ -1226,6 +1240,12 @@ def store_metadata(metadata, db_str):
     cur = conn.cursor(cursor_factory=RealDictCursor)
 
     metadata = pl.read_json(metadata)
+
+    # An empty metadata file serialises to `[]`, which read_json loads as a
+    # 0-column frame (no "name"). Nothing to store for that taxon.
+    if "name" not in metadata.columns:
+        print("No gene metadata to store")
+        return
 
     if metadata.schema["name"] == pl.List(pl.Utf8):
         metadata = metadata.with_columns(pl.col("name").list.first())

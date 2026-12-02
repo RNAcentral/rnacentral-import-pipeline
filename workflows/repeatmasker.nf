@@ -3,13 +3,14 @@
 nextflow.enable.dsl=2
 
 process build_ranges {
-  when: { params.repeatmasker?.run }
-
   input:
   val(_flag)
 
   output:
   path('ranges.csv')
+
+  when:
+  params.repeatmasker?.run
 
   script:
   def chunk_size = params.repeatmasker.db_chunk_size
@@ -19,13 +20,14 @@ process build_ranges {
 }
 
 process find_sequences {
-  when: { params.repeatmasker?.run }
-
   input:
   tuple val(min), val(max), path(query)
 
   output:
   path('sequences/*.fasta'), optional: true
+
+  when:
+  params.repeatmasker?.run
 
   script:
   """
@@ -70,8 +72,6 @@ process parse_results {
 }
 
 process store_results {
-  when: { params.repeatmasker?.load }
-
   memory 9.GB
 
   input:
@@ -79,6 +79,9 @@ process store_results {
   path('repeatmasker-features*.csv')
   path(result_ctl)
   path(feature_ctl)
+
+  when:
+  params.repeatmasker?.load
 
   script:
   """
@@ -88,17 +91,17 @@ process store_results {
 }
 
 workflow repeatmasker {
-  take: flag
+  take: _flag
   main:
     if( !params.repeatmasker.run ) {
-      Channel.of('repeatmasker skipped') | set { done }
+      channel.of('repeatmasker skipped') | set { done }
     } else {
 
     def query = file(params.repeatmasker.query)
     def result_ctl = file('files/repeatmasker/repeatmasker.ctl')
     def feature_ctl = file('files/repeatmasker/features.ctl')
 
-    Channel.of('ready') \
+    channel.of('ready') \
       | build_ranges \
       | splitCsv \
       | map { _table, min, max -> [min, max, query] } \
@@ -111,11 +114,11 @@ workflow repeatmasker {
     parse_results.out.features | collect | set { features }
 
     store_results(results, features, result_ctl, feature_ctl)
-    results | map { _ -> 'repeatmasker done' } | first | set { done }
+    results | map { _r -> 'repeatmasker done' } | first | set { done }
     }
   emit: done
 }
 
 workflow {
-  repeatmasker(Channel.of('ready'))
+  repeatmasker(channel.of('ready'))
 }

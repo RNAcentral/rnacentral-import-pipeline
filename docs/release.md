@@ -53,15 +53,11 @@ large number of jobs the pipeline runs.
 
 ### Download required R2DT files
 
-Fetch the latest R2DT files from the ftp site and place them where they are
-expected. Note, you may need to update the version `1.2` below to the latest
-one.
+`r2dt-scan.nf` reads the R2DT covariance models from the host rather than the
+image. Copy them out of the current image with:
 
 ```sh
-$ mkdir -p singularity/bind/r2dt/data/cms
-$ cd singularity/bind/r2dt/data/cms
-$ wget 'http://ftp.ebi.ac.uk/pub/databases/RNAcentral/r2dt/1.2/cms.tar.gz'
-$ tar xvf cms.tar.gz
+$ nextflow run prepare-environment.nf
 ```
 
 ### Optionally install nextflow
@@ -107,6 +103,7 @@ params {
     intact.run = true
     lncipedia.run = true
     malacards.run = true
+    mgi.run = true
     pdbe.run = true
     pombase.run = true
     quickgo.run = true
@@ -236,10 +233,20 @@ This builds the text search, sequence search and ftp exports. It is run with:
 $ nextflow run -profile prod export.nf
 ```
 
-This runs all parts, but individual parts can be run like:
+This runs all parts and publishes each into a folder named after it
+(`text-search`, `sequence-search`, `sankey`, `ftp`) in the directory you launch
+from. HuggingFace is a section too and needs `export.huggingface.update_specs` set.
+The `update_public` section dumps the production database, restores it into the
+public database and publishes the dump to `ftp/database_files/database_files.tar`.
+It replaces running `update-public.nf` separately. To run only some parts, turn the others off in your config:
 
-```sh
-$ nextflow run -profile prod workflows/export/sequence-search.nf
+```groovy
+params {
+  export {
+    search.run = false
+    sankey.run = false
+  }
+}
 ```
 
 ## Other notes

@@ -22,9 +22,9 @@ import attr
 import psycopg2
 import psycopg2.extras
 from attr.validators import instance_of as is_a
-from pypika import Order, Query, Table
-from pypika import analytics as an
-from pypika import functions as fn
+from pypika import Query, Table
+
+from rnacentral_pipeline.db import connect
 
 LOGGER = logging.getLogger(__name__)
 
@@ -36,6 +36,59 @@ WHERE
     xref.taxid = rnc_taxonomy.id
     and xref.dbid = {dbid}
     and xref.deleted = 'N'
+"""
+
+SEQUENCE_STATS_QUERY = """
+WITH joined AS MATERIALIZED (
+    SELECT rna.len AS length, xref.taxid
+    FROM rna
+    JOIN xref_p{dbid}_not_deleted xref ON xref.urs = rna.urs
+),
+by_length AS (
+    SELECT length, count(*) AS count
+    FROM joined
+    GROUP BY length
+    ORDER BY length
+)
+SELECT
+    (SELECT min(length) FROM joined) AS min_length,
+    (SELECT max(length) FROM joined) AS max_length,
+    (SELECT avg(length) FROM joined) AS avg_length,
+    (SELECT count(*) FROM joined) AS num_sequences,
+    (SELECT count(distinct taxid) FROM joined) AS num_organisms,
+    (SELECT coalesce(json_agg(by_length), '[]') FROM by_length) AS length_counts
+"""
+
+# Which databases need their stats recomputed. release_stats.end_time is written
+# by log_release_end_atx as the last act of a load, and rnc_database.last_import_date
+# is set from it by insert() below -- so last_import_date is the high-water mark of
+# "stats are current as of this load". A database whose newest load finished after
+# that mark was touched; everything else is unchanged and can be skipped.
+#
+# A database with no release_stats row has never been loaded (or predates the table)
+# and is left alone. Pass force=True to ignore the mark and rebuild everything.
+STALE_DATABASES_QUERY = """
+SELECT db.id, db.descr
+FROM rnc_database db
+WHERE
+    db.alive = 'Y'
+    AND (
+        %(force)s
+        OR db.last_import_date IS NULL
+        OR db.last_import_date < (
+            SELECT max(end_time) FROM release_stats WHERE dbid = db.id
+        )
+    )
+ORDER BY db.descr
+"""
+
+# The end of the newest completed load, falling back to the release date for
+# databases loaded before release_stats existed.
+LAST_IMPORT_QUERY = """
+SELECT coalesce(
+    (SELECT max(end_time) FROM release_stats WHERE dbid = %(dbid)s),
+    (SELECT max(release_date) FROM rnc_release WHERE dbid = %(dbid)s)
+)
 """
 
 
@@ -152,87 +205,35 @@ def lineage(conn, db_id: int):
         return json_lineage_tree(data)
 
 
-def lengths(conn, db_id: int) -> ty.Dict[str, ty.Any]:
-    rna = Table("rna")
-    xref = Table(f"xref_p{db_id}_not_deleted")
-    min_length = an.Min(rna.len).as_("min_length")
-    max_length = an.Max(rna.len).as_("max_length")
-    avg_length = an.Avg(rna.len).as_("avg_length")
-    with conn.cursor(cursor_factory=psycopg2.extras.DictCursor) as cursor:
-        query = (
-            Query.from_(rna)
-            .select(min_length, max_length, avg_length)
-            .join(xref)
-            .on(xref.upi == rna.upi)
-        )
-        cursor.execute(str(query))
-        r = {k: v if v is not None else 0 for k, v in dict(cursor.fetchone()).items()}
-
-        return r
-
-
-def count_sequences(conn, db_id: int) -> int:
-    xref = Table(f"xref_p{db_id}_not_deleted")
-    with conn.cursor() as cursor:
-        query = Query.from_(xref).select(fn.Count(xref.upi).distinct())
-        cursor.execute(str(query))
-        return cursor.fetchone()[0]
-
-
-def count_organisms(conn, db_id: int) -> int:
-    xref = Table(f"xref_p{db_id}_not_deleted")
-    with conn.cursor() as cursor:
-        query = Query.from_(xref).select(fn.Count(xref.taxid).distinct())
-        cursor.execute(str(query))
-        return cursor.fetchone()[0]
-
-
-def length_counts(conn, db_id: int) -> str:
-    rna = Table("rna")
-    xref = Table(f"xref_p{db_id}_not_deleted")
+def sequence_stats(conn, db_id: int) -> ty.Dict[str, ty.Any]:
     with conn.cursor(cursor_factory=psycopg2.extras.DictCursor) as cur:
-        query = (
-            Query.from_(rna)
-            .select(rna.len.as_("length"), fn.Count(rna.upi).as_("count"))
-            .join(xref)
-            .on(xref.upi == rna.upi)
-            .groupby(rna.len)
-            .orderby(rna.len, order=Order.asc)
-        )
-        cur.execute(str(query))
-        data = [dict(row) for row in cur]
-        return json.dumps(data)
+        cur.execute(SEQUENCE_STATS_QUERY.format(dbid=db_id))
+        row = dict(cur.fetchone())
+    row["min_length"] = row["min_length"] or 0
+    row["max_length"] = row["max_length"] or 0
+    row["avg_length"] = float(row["avg_length"] or 0)
+    row["length_counts"] = json.dumps(row["length_counts"] or [])
+    return row
 
 
 def last_import_date(conn, db_id: int) -> ty.Optional[datetime.datetime]:
-    rnc_rel = Table("rnc_release")
-    with conn.cursor(cursor_factory=psycopg2.extras.DictCursor) as cur:
-        query = (
-            Query.from_(rnc_rel)
-            .select(rnc_rel.release_date)
-            .where(rnc_rel.dbid == db_id)
-            .orderby(rnc_rel.release_date, order=Order.desc)
-            .limit(1)
-        )
-        cur.execute(str(query))
-        row = cur.fetchone()
-    if row is None:
-        return None
-    return row["release_date"]
+    with conn.cursor() as cur:
+        cur.execute(LAST_IMPORT_QUERY, {"dbid": db_id})
+        return cur.fetchone()[0]
 
 
 def update(conn, descr: str, db_id: int) -> DatabaseStats:
     LOGGER.info("Updating data for %s", descr)
-    length_info = lengths(conn, db_id)
+    stats = sequence_stats(conn, db_id)
     return DatabaseStats(
         name=descr,
-        min_length=length_info["min_length"],
-        max_length=length_info["max_length"],
-        avg_length=float(length_info["avg_length"]),
-        num_sequences=count_sequences(conn, db_id),
-        num_organisms=count_organisms(conn, db_id),
+        min_length=stats["min_length"],
+        max_length=stats["max_length"],
+        avg_length=stats["avg_length"],
+        num_sequences=stats["num_sequences"],
+        num_organisms=stats["num_organisms"],
         lineage=lineage(conn, db_id),
-        length_counts=length_counts(conn, db_id),
+        length_counts=stats["length_counts"],
         last_import_date=last_import_date(conn, db_id),
     )
 
@@ -250,7 +251,6 @@ def has_stats_for(conn, name: str) -> bool:
 
 
 def insert(conn, stats: DatabaseStats):
-    LOGGER.info("Storing %s", stats)
     dbs = Table("rnc_database")
     json_stats = Table("rnc_database_json_stats")
     with conn.cursor() as cur:
@@ -287,13 +287,13 @@ def insert(conn, stats: DatabaseStats):
             cur.execute(str(update))
 
 
-def update_stats(db_url: str):
-    db = Table("rnc_database")
-    with psycopg2.connect(db_url) as conn:
-        query = Query.from_(db).select(db.id, db.descr).where(db.alive == "Y")
+def update_stats(db_url: str, force=False):
+    with connect(db_url) as conn:
         with conn.cursor() as cur:
-            cur.execute(str(query))
+            cur.execute("SET max_parallel_workers_per_gather = 0")
+            cur.execute(STALE_DATABASES_QUERY, {"force": force})
             db_ids = list(cur)
+        LOGGER.info("Updating stats for %i database(s)", len(db_ids))
         for (db_id, descr) in db_ids:
             if descr == "ENA":
                 LOGGER.info("Skipping %s", descr)

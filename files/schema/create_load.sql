@@ -7,19 +7,12 @@ CREATE UNLOGGED TABLE load_rnc_accessions (
     feature_end bigint NULL,
     feature_name character varying(80) NULL,
     ordinal bigint NULL,
-    division character varying(6) NULL,
-    keywords character varying(200) NULL,
     description character varying(500) NULL,
-    species character varying(300) NULL,
     organelle character varying(200) NULL,
-    classification character varying(1000) NULL,
-    project character varying(100) NULL,
-    is_composite character varying(2) NULL,
     non_coding_id character varying(200) NULL,
     database character varying(40) NULL,
     external_id character varying(300) NULL,
-    optional_id character varying(200) NULL,
-    common_name character varying(200) NULL,
+    optional_id text NULL,
     allele character varying(100) NULL,
     anticodon character varying(200) NULL,
     chromosome character varying(200) NULL,
@@ -52,6 +45,16 @@ CREATE UNLOGGED TABLE load_rnc_references (
     title character varying(4000) NULL,
     pmid character varying(20) NULL,
     doi text NULL
+  );
+
+-- Explicit deletion list for delta-parsed databases: accessions the parser found
+-- had dropped out of the input. The DELTA load retires exactly these (never rows
+-- that are merely absent). See docs/incremental-parsing.md.
+DROP TABLE IF EXISTS load_deletions;
+CREATE UNLOGGED TABLE
+  load_deletions (
+    database character varying(40),
+    accession character varying(200)
   );
 
 DROP TABLE IF EXISTS load_retro_tmp;
@@ -119,7 +122,7 @@ CREATE UNLOGGED TABLE
     seq_long text NULL,
     database character varying(40) NULL,
     ac character varying(200) NULL,
-    optional_id character varying(100) NULL,
+    optional_id text NULL,
     version integer NULL,
     taxid bigint NULL,
     md5 character varying(32) NULL
@@ -134,7 +137,7 @@ CREATE UNLOGGED TABLE
     seq_long text NULL,
     database character varying(40) NULL,
     ac character varying(200) NULL,
-    optional_id character varying(100) NULL,
+    optional_id text NULL,
     version integer NULL,
     taxid bigint NULL,
     md5 character varying(32) NULL
@@ -149,27 +152,16 @@ CREATE UNLOGGED TABLE load_assemblies (
   common_name varchar(255),
   taxid int4 NOT NULL,
   ensembl_url varchar(100) NULL,
-  division varchar(20) NULL,
   blat_mapping int4 NULL,
   example_chromosome varchar(20) NULL,
   example_end int4 NULL,
-  example_start int4 NULL,
-  subdomain varchar(100) NOT NULL
+  example_start int4 NULL
 );
 
 DROP TABLE IF EXISTS load_compara;
 CREATE UNLOGGED TABLE load_compara (
   homology_group text not null,
   ensembl_transcript text not null
-);
-
-DROP TABLE IF EXISTS load_coordinate_info;
-CREATE UNLOGGED TABLE load_coordinate_info (
-  chromosome text NOT NULL,
-  coordinate_system text NOT NULL,
-  assembly_id text,
-  is_reference bool,
-  karyotype_rank int
 );
 
 DROP TABLE IF EXISTS load_ensembl_analysis_status;
@@ -231,22 +223,6 @@ CREATE UNLOGGED TABLE load_interactions (
   interacting_id text NOT NULL,
   names JSONB NOT NULL,
   taxid int NOT NULL
-);
-
-DROP TABLE IF EXISTS load_karyotypes;
-CREATE UNLOGGED TABLE load_karyotypes (
-	assembly_id varchar(255) NOT NULL,
-    karyotype text
-);
-
-DROP TABLE IF EXISTS load_rnc_coordinates;
-CREATE UNLOGGED TABLE load_rnc_coordinates (
-    accession varchar(200) NULL,
-    local_start int8 NULL,
-    local_end int8 NULL,
-    chromosome varchar(100) NULL,
-    strand int8 NULL,
-    assembly_id varchar(255) NULL
 );
 
 DROP TABLE IF EXISTS load_ontology_terms;
@@ -330,10 +306,12 @@ CREATE UNLOGGED TABLE load_taxonomy (
     taxid int,
     name text,
     lineage text,
+    common_name text,
     aliases json,
     replaced_by int,
     rank text,
-    reference_proteome boolean
+    reference_proteome boolean,
+    is_deleted boolean
 );
 
 DROP TABLE IF EXISTS load_overlaps;
@@ -347,12 +325,13 @@ CREATE UNLOGGED TABLE load_overlaps (
 DROP TABLE IF EXISTS load_qa_status;
 CREATE UNLOGGED TABLE load_qa_status (
   rna_id varchar(44) NOT NULL,
-  upi varchar(26) NOT NULL,
+  urs varchar(26) NOT NULL,
   taxid int8 NOT NULL,
   has_issue bool,
   incomplete_sequence bool,
   possible_contamination bool,
   missing_rfam_match bool,
+  from_repetitive_region bool,
   possible_orf bool,
   possible_orf_stopfree bool,
   possible_orf_tcode bool,
@@ -365,21 +344,6 @@ CREATE UNLOGGED TABLE load_qa_rfam_attempted (
   model_source text NOT NULL,
   source_version text NOT NULL,
   last_run timestamp default CURRENT_TIMESTAMP
-);
-
-DROP TABLE IF EXISTS load_rfam_model_hits;
-CREATE UNLOGGED TABLE load_rfam_model_hits (
-  sequence_start integer NOT NULL,
-  sequence_stop integer NOT NULL,
-  sequence_completeness double precision,
-  model_start integer NOT NULL,
-  model_stop integer NOT NULL,
-  model_completeness double precision,
-  overlap character varying(30) COLLATE pg_catalog."default" NOT NULL,
-  e_value double precision NOT NULL,
-  score double precision NOT NULL,
-  rfam_model_id character varying(20) COLLATE pg_catalog."default" NOT NULL,
-  upi character varying(13) COLLATE pg_catalog."default" NOT NULL
 );
 
 DROP TABLE IF EXISTS load_rnc_text_mining;
@@ -408,33 +372,6 @@ CREATE UNLOGGED TABLE load_secondary_layout_models (
     model_basepair_count int
 );
 
-DROP TABLE IF EXISTS load_secondary_layout;
-CREATE UNLOGGED TABLE load_secondary_layout (
-    urs text NOT NULL,
-    secondary_structure text NOT NULL,
-    model text NOT NULL,
-    overlap_count int not null,
-    basepair_count int not null,
-    model_start int,
-    model_stop int,
-    model_coverage float,
-    sequence_start int,
-    sequence_stop int,
-    sequence_coverage float
-);
-
-DROP TABLE IF EXISTS load_ensembl_pseudogenes;
-create UNLOGGED table load_ensembl_pseudogenes (
-    gene text not null,
-    region_name text not null,
-    chromosome text not null,
-    strand int4 not null,
-    exon_start int4 not null,
-    exon_stop int4 not null,
-    assembly_id varchar(255) not null,
-    exon_count int not null
-);
-
 DROP TABLE IF EXISTS load_stopfree;
 CREATE UNLOGGED TABLE load_stopfree (
   urs_taxid TEXT not null,
@@ -456,9 +393,9 @@ CREATE UNLOGGED TABLE load_cpat_orfs (
 DROP TABLE IF EXISTS load_cpat;
 CREATE UNLOGGED TABLE load_cpat (
   urs_taxid TEXT not null,
-  fickett_score float not null,
-  hexamer_score float not null,
-  coding_probability float not null,
+  fickett_score float,
+  hexamer_score float,
+  coding_probability float,
   is_protein_coding bool not null
 );
 
@@ -493,6 +430,22 @@ CREATE UNLOGGED TABLE load_dfam_model_hits (
   e_value int,
   bits int,
   dfam_model_id text
+);
+
+-- The completeness columns rfam_model_hits needs are computed by
+-- files/rfam-scan/post-load.sql, which joins against rna and rfam_models, so
+-- they are absent here.
+DROP TABLE IF EXISTS load_rfam_model_hits;
+CREATE UNLOGGED TABLE load_rfam_model_hits (
+  upi varchar(13) NOT NULL,
+  sequence_start integer NOT NULL,
+  sequence_stop integer NOT NULL,
+  rfam_model_id varchar(20) NOT NULL,
+  model_start integer NOT NULL,
+  model_stop integer NOT NULL,
+  overlap varchar(30) NOT NULL,
+  e_value double precision NOT NULL,
+  score double precision NOT NULL
 );
 
 DROP TABLE IF EXISTS load_genome_mapping;

@@ -19,7 +19,6 @@ import re
 import typing as ty
 
 import attr
-from Bio.Seq import Seq
 
 import rnacentral_pipeline.databases.helpers.embl as embl
 import rnacentral_pipeline.databases.helpers.publications as pubs
@@ -30,8 +29,6 @@ from rnacentral_pipeline.databases.helpers.phylogeny import UnknownTaxonId
 LOGGER = logging.getLogger(__name__)
 
 ONTOLOGIES = set(["ECO", "SO", "GO"])
-
-MAY_SKIP = set([1169740, 1202446, 1325974, 408170, 410658, 506600, 77133, 939928])
 
 
 KNOWN_DBS = set(
@@ -186,13 +183,6 @@ def accession(record):
     return record.id
 
 
-def is_composite(_):
-    """
-    Always returns 'N'
-    """
-    return "N"
-
-
 def function(feature):
     value = embl.qualifier_string(feature, "function")
     if not value:
@@ -257,18 +247,6 @@ def species(record):
     return org
 
 
-def common_name(record):
-    # try:
-    #     return embl.common_name(record)
-    # except UnknownTaxonId:
-    org = organism(record)
-    if org:
-        match = re.search(r"\(([^()]+)\)$", org)
-        if match:
-            return match.group(1)
-    return None
-
-
 def lineage(record) -> ty.Optional[str]:
     # try:
     #     return embl.lineage(record)
@@ -288,19 +266,28 @@ def description(record) -> str:
     return re.sub(r"^TPA:\s*", "", raw)
 
 
+_XREF_LINE = re.compile(
+    r"^\s*(" + "|".join(KNOWN_DBS) + r")\s*;\s*(.+?)\s*\.?$",
+    re.IGNORECASE,
+)
+_XREF_SPLIT = re.compile(r"\s*;\s*")
+
+
 def comment_xrefs(comments):
     xrefs = coll.defaultdict(list)
     for line in comments:
-        match = re.match(r"^\s*(.+?)\s*;\s*(.+?)\s*\.?$", line)
-        if match:
-            db_name = match.group(1).lower()
-            if db_name not in KNOWN_DBS:
-                continue
-            rest = match.group(2)
-            if ";" in rest:
-                xrefs[db_name].extend(re.split(r"\s*;\s*", rest))
-            else:
-                xrefs[db_name].append(rest)
+        if ";" not in line:
+            continue
+        match = _XREF_LINE.match(line)
+        if not match:
+            continue
+
+        db_name = match.group(1).lower()
+        rest = match.group(2)
+        if ";" in rest:
+            xrefs[db_name].extend(_XREF_SPLIT.split(rest))
+        else:
+            xrefs[db_name].append(rest)
     return xrefs
 
 
@@ -328,9 +315,9 @@ def is_protein(feature) -> bool:
 
 
 def is_skippable_sequence(
-    entry: Entry, status: ty.Optional[ribovore.RibovoreResult]
+    entry: Entry, record, status: ty.Optional[ribovore.RibovoreResult]
 ) -> bool:
-    if entry.rna_type != "SO:0000252" or "metagenome" not in entry.lineage:
+    if entry.rna_type != "SO:0000252" or "metagenome" not in (lineage(record) or ""):
         return False
 
     if not status or status.status == "FAIL":
@@ -351,7 +338,10 @@ def as_entry(ctx, record, feature) -> Entry:
     if gene:
         gene = gene[0:200]
 
-    record_refs = ctx.dr[record.id]
+    if record.id in ctx.dr_ids:
+        record_refs = ctx.dr[record.id]
+    else:
+        record_refs = []
     return Entry(
         primary_id=primary_id(feature),
         accession=accession(record),
@@ -365,9 +355,6 @@ def as_entry(ctx, record, feature) -> Entry:
         note_data=note_data(feature),
         xref_data=xref_data(record, feature, record_refs),
         chromosome=chromosome(record),
-        species=species(record),
-        common_name=common_name(record),
-        lineage=lineage(record),
         gene=gene,
         locus_tag=embl.locus_tag(feature),
         product=prod,

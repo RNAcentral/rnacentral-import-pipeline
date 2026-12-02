@@ -2,7 +2,6 @@
 
 nextflow.enable.dsl=2
 
-include { query as accession_query } from './utils'
 include { query as base_query } from './utils'
 include { query as crs_query } from './utils'
 include { query as feeback_query } from './utils'
@@ -13,15 +12,12 @@ include { query as precompute_query } from './utils'
 include { query as qa_query } from './utils'
 include { query as r2dt_query } from './utils'
 include { query as repeatmasker_query } from './utils'
-include { query as ref_query } from './utils'
 include { query as rfam_query } from './utils'
 include { query as orf_query } from './utils'
-include { query as locus_query } from './utils'
+include { fetch_schema } from './utils'
 include { build_search_accessions } from './build-accession-table'
 
 process setup {
-  containerOptions "--contain --workdir $baseDir/work/tmp --bind $baseDir"
-
   input:
   path(sql)
   path(counts)
@@ -37,8 +33,6 @@ process setup {
 }
 
 process fetch_so_tree {
-  containerOptions "--contain --workdir $baseDir/work/tmp --bind $baseDir"
-
   input:
   path(query)
 
@@ -120,10 +114,11 @@ process fetch_accession {
 }
 
 process text_mining_query {
+  container ''
+
   input:
   val(max_count)
   path(script)
-  container ''
 
   output:
   path("publication-count.json")
@@ -183,11 +178,13 @@ process editing_events {
 
 process as_xml {
   tag { "$min-$max" }
-  memory params.export.search.memory
-  containerOptions "--contain --workdir $baseDir/work/tmp --bind $baseDir"
+  // SLURM kills carry no exit status, so retry on the attempt count and grow memory.
+  memory { params.export.search.memory * task.attempt }
+  errorStrategy { task.attempt <= 3 ? 'retry' : 'finish' }
+  maxRetries 3
 
   input:
-  tuple val(min), val(max), path(raw), path(metadata)
+  tuple val(min), val(max), path(raw), path(metadata), path('schema.xsd')
 
   output:
   path "${xml}.gz", emit: xml
@@ -199,42 +196,36 @@ process as_xml {
   """
   search-export sequences normalize $raw $metadata data.json
   rnac search-export as-xml data.json $xml count
-  xmllint $xml --schema ${params.export.search.schema} --stream
+  xmllint $xml --schema schema.xsd --stream
   gzip $xml
   """
 }
 
 workflow sequences {
-  emit:
-    xml
-    counts
-    search_count
-    sequence_json
-    so_tree
   main:
-    Channel.fromPath('files/search-export/setup.sql') | set { setup_sql }
+    channel.fromPath('files/search-export/setup.sql') | set { setup_sql }
 
-    Channel.fromPath('files/search-export/parts/base.sql') | set { base_sql }
-    Channel.fromPath('files/search-export/parts/crs.sql') | set { crs_sql }
-    Channel.fromPath('files/search-export/parts/feedback.sql') | set { feeback_sql }
-    Channel.fromPath('files/search-export/parts/go-annotations.sql') | set { go_sql }
-    Channel.fromPath('files/search-export/parts/interacting-proteins.sql') | set { prot_sql }
-    Channel.fromPath('files/search-export/parts/interacting-rnas.sql') | set { rnas_sql }
-    Channel.fromPath('files/search-export/parts/precompute.sql') | set { precompute_sql }
-    Channel.fromPath('files/search-export/parts/qa-status.sql') | set { qa_sql }
-    Channel.fromPath('files/search-export/parts/r2dt.sql') | set { r2dt_sql }
-    Channel.fromPath('files/search-export/parts/repeatmasker.sql') | set { repeatmasker_sql }
-    Channel.fromPath('files/search-export/parts/rfam-hits.sql') | set { rfam_sql }
-    Channel.fromPath('files/search-export/parts/orfs.sql') | set { orf_sql }
-    Channel.fromPath('files/search-export/parts/text-mining.sql') | set { text_sql }
-    Channel.fromPath('files/search-export/parts/litsumm.sql') | set { litsumm_sql }
-    Channel.fromPath('files/search-export/parts/editing-events.sql') | set { editing_events_sql }
-    Channel.fromPath('files/search-export/parts/goflow.sql') | set { goflow_sql }
-    Channel.fromPath('files/search-export/so-rna-types.sql') | set { so_sql }
+    channel.fromPath('files/search-export/parts/base.sql') | set { base_sql }
+    channel.fromPath('files/search-export/parts/crs.sql') | set { crs_sql }
+    channel.fromPath('files/search-export/parts/feedback.sql') | set { feeback_sql }
+    channel.fromPath('files/search-export/parts/go-annotations.sql') | set { go_sql }
+    channel.fromPath('files/search-export/parts/interacting-proteins.sql') | set { prot_sql }
+    channel.fromPath('files/search-export/parts/interacting-rnas.sql') | set { rnas_sql }
+    channel.fromPath('files/search-export/parts/precompute.sql') | set { precompute_sql }
+    channel.fromPath('files/search-export/parts/qa-status.sql') | set { qa_sql }
+    channel.fromPath('files/search-export/parts/r2dt.sql') | set { r2dt_sql }
+    channel.fromPath('files/search-export/parts/repeatmasker.sql') | set { repeatmasker_sql }
+    channel.fromPath('files/search-export/parts/rfam-hits.sql') | set { rfam_sql }
+    channel.fromPath('files/search-export/parts/orfs.sql') | set { orf_sql }
+    channel.fromPath('files/search-export/parts/text-mining.sql') | set { text_sql }
+    channel.fromPath('files/search-export/parts/litsumm.sql') | set { litsumm_sql }
+    channel.fromPath('files/search-export/parts/editing-events.sql') | set { editing_events_sql }
+    channel.fromPath('files/search-export/parts/goflow.sql') | set { goflow_sql }
+    channel.fromPath('files/search-export/so-rna-types.sql') | set { so_sql }
 
-    Channel.fromPath('files/search-export/parts/accessions.sql') | set { accessions_sql }
+    channel.fromPath('files/search-export/parts/accessions.sql') | set { accessions_sql }
 
-    Channel.fromPath('files/search-export/get-counts.sql') | set { counts_sql }
+    channel.fromPath('files/search-export/get-counts.sql') | set { counts_sql }
 
     setup(setup_sql, counts_sql)
     | splitCsv \
@@ -267,6 +258,8 @@ workflow sequences {
     )\
     | set { metadata }
 
+    fetch_schema()
+
     search_count \
     | build_ranges \
     | splitCsv \
@@ -276,9 +269,16 @@ workflow sequences {
     | combine(accessions_ready) \
     | fetch_accession \
     | combine(metadata) \
+    | combine(fetch_schema.out) \
     | as_xml
 
     as_xml.out.sequences | set { sequence_json }
     as_xml.out.counts | set { counts }
     as_xml.out.xml | set { xml }
+  emit:
+    xml
+    counts
+    search_count
+    sequence_json
+    so_tree
 }

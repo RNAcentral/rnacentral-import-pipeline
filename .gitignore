@@ -78,11 +78,7 @@ logging.cfg
 local.config
 work/
 .nextflow*
-data/ensembl_*/*.dat
-data/ensembl/*.dat
-data/gencode/human-transcripts.gff3
 .editorconfig
-data/ensembl/excluded.txt
 data/intact/intact.txt
 *.nix
 Procfile
@@ -91,12 +87,10 @@ nix
 target/
 bin/json2fasta
 bin/split-ena
-bin/expand-urs
 bin/ftp-export
 bin/kv
 bin/precompute
 bin/search-export
-bin/json2dfasta
 bin/expression-parse
 stubs
 .envrc
@@ -107,7 +101,7 @@ workflows/litscan/metadata/merged_metadata
 workflows/litscan/backup
 workflows/litscan/submit
 singularity/*
-bin/bed-expander
 .projections.json
 *.slurm
 tmp/*
+.serena

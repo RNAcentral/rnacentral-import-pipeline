@@ -1,17 +1,5 @@
 nextflow.enable.dsl = 2
 
-process fetch_data {
-  output:
-  path("data")
-
-  when: { !params.databases.plncdb?.prefetch && params.databases.plncdb?.run }
-
-  script:
-  """
-  rnac plncdb fetch-data $params.databases.plncdb.urls data
-  """
-}
-
 process parse_data {
   queue 'short'
   memory { 8.GB * task.attempt }
@@ -23,9 +11,9 @@ process parse_data {
   path data
 
   output:
-  path('*.csv')
+  path('*.{csv,parquet}')
 
-  when: { params.databases.plncdb?.run }
+  when: params.databases.plncdb?.run
 
   script:
   """
@@ -35,19 +23,17 @@ process parse_data {
 }
 
 workflow plncdb {
-  emit: data_files
-
   main:
   if( params.databases.plncdb?.run ) {
-    Channel.fromPath("$params.databases.plncdb.data_path/*", type:'dir') \
+    channel.fromPath("$params.databases.plncdb.data_path/*", type:'dir') \
     | parse_data \
     | flatten
     | collectFile() {csvfile -> [csvfile.name, csvfile.text]} \
     | set { data_files }
   }
   else {
-  Channel.empty() | set { data_files }
+  channel.empty() | set { data_files }
   }
 
-
+  emit: data_files
 }

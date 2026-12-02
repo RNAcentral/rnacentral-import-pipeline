@@ -3,10 +3,13 @@
 nextflow.enable.dsl=2
 
 include { query as locus_query } from './utils'
+include { fetch_schema } from './utils'
 
 process merge_and_split {
+  // SLURM kills carry no exit status, so retry on the attempt count and grow memory.
   memory { 2.GB * task.attempt }
-  errorStrategy { task.exitStatus in 137..140 ? 'retry' : 'finish' }
+  errorStrategy { task.attempt <= 3 ? 'retry' : 'finish' }
+  maxRetries 3
 
   input:
   tuple path(sequence), path(locus)
@@ -17,19 +20,20 @@ process merge_and_split {
   script:
   """
   search-export genes select-and-split $locus $sequence by-assembly
-  if [[ ! -e by-assembly/*.json ]]; then
-    touch by-assembly/empty.json
-  fi
+  mkdir -p by-assembly
+  compgen -G 'by-assembly/*.json' > /dev/null || touch by-assembly/empty.json
   """
 }
 
 process as_xml {
   tag { "$assembly" }
-  memory params.export.search.memory
-  containerOptions "--contain --workdir $baseDir/work/tmp --bind $baseDir"
+  // SLURM kills carry no exit status, so retry on the attempt count and grow memory.
+  memory { params.export.search.memory * task.attempt }
+  errorStrategy { task.attempt <= 3 ? 'retry' : 'finish' }
+  maxRetries 3
 
   input:
-  tuple val(assembly), path('raw*.json'), path('so_tree.json')
+  tuple val(assembly), path('raw*.json'), path('so_tree.json'), path('schema.xsd')
 
   output:
   path "${xml}.gz", emit: xml
@@ -41,9 +45,8 @@ process as_xml {
   cat raw*.json > members.json
   search-export genes merge-assembly so_tree.json members.json merged.json
   search-export genes as-xml merged.json $xml count
-  xmllint $xml --schema ${params.export.search.schema} --stream
+  xmllint $xml --schema schema.xsd --stream
   gzip $xml
-  touch ${xml}.gz
   """
 }
 
@@ -53,9 +56,10 @@ workflow genes {
     sequence_json
     so_tree
   main:
-    Channel.fromPath('files/search-export/genes/region-info.sql') | set { locus_sql }
+    channel.fromPath('files/search-export/genes/region-info.sql') | set { locus_sql }
 
     locus_query(max_count, locus_sql) | set { locus_info }
+    fetch_schema()
 
     sequence_json \
     | combine(locus_info) \
@@ -65,6 +69,7 @@ workflow genes {
     | map { fn -> [fn.name, fn] } \
     | groupTuple \
     | combine(so_tree) \
+    | combine(fetch_schema.out) \
     | as_xml
 
     as_xml.out.xml | set { xml }

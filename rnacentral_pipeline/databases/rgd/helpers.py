@@ -13,21 +13,19 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-import re
+import collections as coll
 import csv
 import gzip
-import tempfile
 import operator as op
-import collections as coll
+import re
+import tempfile
 from contextlib import contextmanager
 
-import attr
 from Bio import SeqIO
 
 from rnacentral_pipeline.databases import data
 from rnacentral_pipeline.databases.helpers import phylogeny as phy
 from rnacentral_pipeline.databases.helpers import publications as pub
-
 
 KNOWN_RNA_TYPES = {
     "ncrna",
@@ -55,11 +53,15 @@ PREFERRED_ASSEMBLIES = ["Rnor_6.0", "mRatBN7.2", "GRCr8", "Rnor_5.0"]
 
 
 def _assembly_suffix(entry):
-    available = {key[len("CHROMOSOME_"):] for key in entry if key.startswith("CHROMOSOME_")}
+    available = {
+        key[len("CHROMOSOME_") :] for key in entry if key.startswith("CHROMOSOME_")
+    }
     for assembly in PREFERRED_ASSEMBLIES:
         if assembly in available:
             return assembly
-    raise ValueError("Cannot find a known chromosome column in entry: %s" % list(entry.keys()))
+    raise ValueError(
+        "Cannot find a known chromosome column in entry: %s" % list(entry.keys())
+    )
 
 
 def known_organisms():
@@ -73,76 +75,6 @@ def known_organisms():
     return ["rat"]
 
 
-@attr.s()
-class RgdInfo(object):
-    organism = attr.ib()
-
-    @classmethod
-    def from_name(cls, name):
-        return cls(
-            organism=name,
-        )
-
-    @property
-    def sequence_path(self):
-        if self.organism == "rat":
-            return "pub/data_release/UserReqFiles/RAT_NUCLEOTIDE_SEQUENCES.fa.gz"
-        raise ValueError("Cannot find sequences for %s" % self.organism)
-
-    @property
-    def gene_path(self):
-        filename = "GENES_%s.txt" % (self.organism.upper())
-        return "pub/data_release/{filename}".format(filename=filename)
-
-    def sequence_uri(self, config):
-        return "ftp://{host}/{path}".format(
-            host=config.host,
-            path=self.sequence_path,
-        )
-
-    def gene_uri(self, config):
-        return "ftp://{host}/{path}".format(
-            host=config.host,
-            path=self.gene_path,
-        )
-
-
-@attr.s()
-class RgdLocation(object):
-    chromosomes = attr.ib()
-    starts = attr.ib()
-    stops = attr.ib()
-    strands = attr.ib()
-
-    @classmethod
-    def from_dict(cls, entry):
-        suffix = _assembly_suffix(entry)
-        if not entry[f"CHROMOSOME_{suffix}"]:
-            return None
-
-        chromosomes = entry[f"CHROMOSOME_{suffix}"].split(";")
-        starts = [int(p) for p in entry[f"START_POS_{suffix}"].split(";")]
-        stops = [int(p) for p in entry[f"STOP_POS_{suffix}"].split(";")]
-        strands = entry[f"STRAND_{suffix}"].split(";")
-        assert len(chromosomes) == len(starts) == len(stops) == len(strands)
-
-        return cls(
-            chromosomes=chromosomes,
-            starts=starts,
-            stops=stops,
-            strands=strands,
-        )
-
-    def endpoints(self):
-        for index, chromosome in enumerate(self.chromosomes):
-            yield (
-                chromosome,
-                self.starts[index],
-                self.stops[index],
-                self.strands[index],
-            )
-
-
 def corrected_records(handle):
     """
     This just strips out the ',' that is at the end of ids that RGD provides.
@@ -150,7 +82,6 @@ def corrected_records(handle):
 
     seen = coll.defaultdict(set)
     for record in SeqIO.parse(handle, "fasta"):
-
         if not str(record.seq):
             continue
 
@@ -219,10 +150,6 @@ def rna_type(entry):
     raise ValueError("Cannot determine rna type for %s" % entry)
 
 
-def indexed_gene_id(entry):
-    return primary_id(entry)
-
-
 def accession(entry, index=None):
     if index is not None:
         return "RRID:RGD_%s:%i" % (primary_id(entry), index)
@@ -231,14 +158,6 @@ def accession(entry, index=None):
 
 def taxid(_):
     return 10116
-
-
-def lineage(entry):
-    return phy.lineage(taxid(entry))
-
-
-def common_name(entry):
-    return phy.common_name(taxid(entry))
 
 
 def species(entry):
@@ -286,7 +205,7 @@ def transcripts(entry, seqs):
 
 def sequences_for(entry, sequences):
     seqs = set()
-    for (record_id, exon) in seq_xref_ids(entry):
+    for record_id, exon in seq_xref_ids(entry):
         if record_id not in sequences:
             continue
         record = sequences[record_id]
@@ -385,9 +304,6 @@ def as_entries(entry, seqs):
                 url=url(entry),
                 seq_version=seq_version(entry),
                 xref_data=xref_data(entry),
-                common_name=common_name(entry),
-                species=species(entry),
-                lineage=lineage(entry),
                 gene=gene(entry),
                 locus_tag=locus_tag(entry),
                 gene_synonyms=gene_synonyms(entry),
@@ -397,33 +313,6 @@ def as_entries(entry, seqs):
         )
 
     return list(data.related_isoforms(ncrnas))
-
-    # for index, (sequence, _) in enumerate(sequences):
-    # acc_index = index + 1
-    # if len(sequences) == 1:
-    #     acc_index = None
-    # acc = accession(data, acc_index)
-    # entries.append(Entry(
-    #     primary_id=primary_id(data),
-    #     accession=acc,
-    #     ncbi_tax_id=taxid(data),
-    #     database='RGD',
-    #     sequence=sequence,
-    #     regions=[],
-    #     rna_type=rna_type(data),
-    #     url=url(data),
-    #     seq_version=seq_version(data),
-    #     xref_data=xref_data(data),
-    #     common_name=common_name(data),
-    #     species=species(data),
-    #     lineage=lineage(data),
-    #     gene=gene(data),
-    #     locus_tag=locus_tag(data),
-    #     gene_synonyms=gene_synonyms(data),
-    #     description=description(data),
-    #     references=references(acc, data),
-    # ))
-    # return entries
 
 
 def as_rows(lines):

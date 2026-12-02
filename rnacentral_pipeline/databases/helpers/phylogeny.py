@@ -29,6 +29,8 @@ FALLBACK_SPECIES_URL = "https://rest.uniprot.org/taxonomy/{taxon_id}.json"
 
 LOGGER = logging.getLogger(__name__)
 
+SESSION = requests.Session()
+
 
 class UnknownTaxonId(Exception):
     """
@@ -54,7 +56,7 @@ def get_json_with_retries(url: str) -> ty.Any:
 
     for count in range(10):
         try:
-            response = requests.get(url)
+            response = SESSION.get(url)
             response.raise_for_status()
             return response.json()
         except simplejson.errors.JSONDecodeError:
@@ -100,20 +102,25 @@ def uniprot_taxonomy_fallback(taxon_id: int) -> ty.Dict[str, str]:
             else:
                 LOGGER.exception(err)
                 raise FailedTaxonId("Unknown error")
+    else:
+        raise FailedTaxonId(f"UniProt taxonomy kept failing for {taxon_id}")
 
     if "scientificName" not in data or "rank" not in data:
         raise FailedTaxonId(f"UniProt taxonomy payload for {taxon_id} is incomplete")
 
     ## Parse the data a bit to normalise to ENA taxonomy
+    # ENA writes the lineage without the root and with a trailing "; ", which
+    # lineage() relies on when it appends the species name.
     raw_lineage = data.get("lineage", [])
+    names = []
     if isinstance(raw_lineage, list):
-        lineage = "; ".join(
+        names = [
             level["scientificName"]
             for level in raw_lineage
-            if isinstance(level, dict) and "scientificName" in level
-        )
-    else:
-        lineage = ""
+            if isinstance(level, dict)
+            and level.get("scientificName") not in (None, "cellular organisms")
+        ]
+    lineage = "".join(f"{name}; " for name in names)
 
     ena_data = {
         "taxId": str(taxon_id),
@@ -126,7 +133,7 @@ def uniprot_taxonomy_fallback(taxon_id: int) -> ty.Dict[str, str]:
     return ena_data
 
 
-@lru_cache()
+@lru_cache(maxsize=None)
 def phylogeny(taxon_id: int) -> ty.Dict[str, str]:
     """
     Call the EBI taxonomy API to get the phylogenetic information for the given
@@ -149,9 +156,12 @@ def phylogeny(taxon_id: int) -> ty.Dict[str, str]:
             elif response.status_code == 404:
                 ## ENA taxonomy doesn't know this, so fallback to uniprot
                 data = uniprot_taxonomy_fallback(taxon_id)
+                break
             else:
                 LOGGER.exception(err)
                 raise FailedTaxonId(f"Could not get taxon id for {taxon_id}")
+    else:
+        raise FailedTaxonId(f"ENA taxonomy kept failing for {taxon_id}")
 
     if not data:
         raise FailedTaxonId("Somehow got no data")
@@ -189,16 +199,7 @@ def species(taxon_id: int) -> str:
     return data["scientificName"]
 
 
-def division(taxon_id: int) -> str:
-    """
-    Get the annotated division for the given taxon id.
-    """
-
-    data = phylogeny(taxon_id)
-    return data["division"]
-
-
-@lru_cache
+@lru_cache(maxsize=None)
 def taxid(species: str) -> int:
     """
     Get the taxid for a given species

@@ -2,7 +2,7 @@ process active {
   publishDir "${params.export.ftp.publish}/sequences/", mode: 'copy'
 
   input:
-  path(query)
+  path(active_json)
   path('template.txt')
 
   output:
@@ -15,7 +15,7 @@ process active {
   set -euo pipefail
 
   export PYTHONIOENCODING=utf8
-  psql -v ON_ERROR_STOP=1 -f "$query" "\$PGDATABASE" | json2fasta.py - rnacentral_active.fasta
+  json2fasta.py "$active_json" rnacentral_active.fasta
   head rnacentral_active.fasta > example.txt
   gzip rnacentral_active.fasta
   cp template.txt readme.txt
@@ -89,35 +89,36 @@ process compress_species_fasta {
 }
 
 
-process find_dbs {
-  input:
-  path(query)
-
-  output:
-  path('dbs.txt')
-
-  script:
-  """
-  psql -v ON_ERROR_STOP=1 -f "$query" "\$PGDATABASE" > dbs.txt
-  """
-}
-
 process database_specific {
   tag { db }
-  maxForks params.export.ftp.sequences.by_database.max_forks
   publishDir "${params.export.ftp.publish}/sequences/by-database", mode: 'copy'
 
   input:
-  tuple val(db), path(query)
+  tuple val(db), path('raw.json')
 
   output:
-  file('*.fasta')
+  file('*.fasta.gz')
 
   script:
   """
   export PYTHONIOENCODING=utf8
-  psql -v ON_ERROR_STOP=1 -f "$query" -v db='%${db}%' "\$PGDATABASE" > raw.json
   json2fasta.py raw.json ${db.toLowerCase().replaceAll(' ', '_').replace('/', '_')}.fasta
+  gzip ${db.toLowerCase().replaceAll(' ', '_').replace('/', '_')}.fasta
+  """
+}
+
+process by_species_readme {
+  publishDir "${params.export.ftp.publish}/sequences/by-species/", mode: 'copy'
+
+  input:
+  path('template.txt')
+
+  output:
+  path('readme.txt')
+
+  script:
+  """
+  cp template.txt readme.txt
   """
 }
 
@@ -134,45 +135,58 @@ process find_species {
   """
 }
 
-process by_species {
-  tag { species_name }
-  maxForks params.export.ftp.sequences.by_species.max_forks
+process split_by_species {
+  cpus 4
+  memory '16 GB'
+  time '12h'
   publishDir "${params.export.ftp.publish}/sequences/by-species", mode: 'copy'
 
   input:
-  tuple val(taxid), val(species_name), path(query)
+  tuple path(species_csv), path(fasta)
 
   output:
-  path('*.fasta.gz')
+  path('**/*.fasta.gz')
 
   script:
-  def filename = species_name.toLowerCase().replaceAll(/[^a-z0-9]+/, '_').replaceAll(/^_|_$/, '')
   """
-  export PYTHONIOENCODING=utf8
-  psql -v ON_ERROR_STOP=1 -f "$query" -v taxid=${taxid} "\$PGDATABASE" > raw.json
-  json2fasta.py raw.json - | gzip > ${filename}.fasta.gz
+  set -euo pipefail
+
+  split_by_species.py ${species_csv} ${fasta} .
+
+  # Compress every per-species file in parallel with stock gzip.
+  find . -mindepth 2 -name '*.fasta' -print0 | xargs -0 -r -P ${task.cpus} gzip
   """
 }
 
 workflow fasta_export {
-  Channel.fromPath('files/ftp-export/sequences/active.sql') | set { active_sql }
-  Channel.fromPath('files/ftp-export/sequences/readme.txt') | set { readme }
-  active(active_sql, readme)
+  take:
+    active_json
+    database_dumps
+  main:
+  channel.fromPath('files/ftp-export/sequences/readme.txt') | set { readme }
+  active(active_json, readme)
 
-  Channel.fromPath('files/ftp-export/sequences/inactive.sql') | inactive
-  Channel.fromPath('files/ftp-export/sequences/species-specific.sql') \
+  channel.fromPath('files/ftp-export/sequences/inactive.sql') | inactive
+  channel.fromPath('files/ftp-export/sequences/species-specific.sql') \
   | species_specific \
   | (compress_species_fasta & create_ssi)
 
-  Channel.fromPath('files/ftp-export/sequences/databases.sql') \
-  | find_dbs \
-  | splitCsv \
-  | combine(Channel.fromPath('files/ftp-export/sequences/database-specific.sql')) \
-  | database_specific
+  database_dumps | database_specific
 
-  Channel.fromPath('files/ftp-export/sequences/species.sql') \
+  channel.fromPath('files/ftp-export/sequences/species.sql') \
   | find_species \
-  | splitCsv \
-  | combine(Channel.fromPath('files/ftp-export/sequences/by-species.sql')) \
-  | by_species
+  | combine(species_specific.out) \
+  | split_by_species
+
+  channel.fromPath('files/ftp-export/sequences/by-species-readme.txt') | by_species_readme
+
+  emit:
+    active.out.active.mix(
+      inactive.out,
+      compress_species_fasta.out,
+      create_ssi.out,
+      database_specific.out,
+      split_by_species.out,
+      by_species_readme.out
+    )
 }

@@ -26,12 +26,16 @@ WITH
 
 AFTER LOAD DO
 $$
-UPDATE load_secondary_should_show load
+UPDATE r2dt_results layout
 SET
-  should_show = load.should_show
-FROM r2dt_results layout
+  -- The classifier must not re-show a force-fit that load.ctl stored hidden.
+  inferred_should_show = load.should_show
+    AND coalesce(rna.len::numeric / nullif(m.model_length, 0) < 1.25, true)
+FROM load_secondary_should_show load, rna, r2dt_models m
 WHERE
   layout.urs = load.urs
+  AND rna.urs = layout.urs
+  AND m.id = layout.model_id
 ;
 $$,
 $$

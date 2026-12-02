@@ -14,6 +14,7 @@ limitations under the License.
 """
 
 import re
+from functools import lru_cache
 
 import attr
 from attr.validators import instance_of as is_a
@@ -57,13 +58,9 @@ INSDC_SO_MAPPING = {
     "sRNA": "SO:0000655",
 }
 
-NORMALIZE_TO_INSDC = {
-    "sRNA": "other",
-    "bidirectional_promoter_lncrna": "lncRNA",
-    "3prime_overlapping_ncrna": "other",
-}
 
 SO_INSDC_MAPPING = {v: k for k, v in INSDC_SO_MAPPING.items()}
+SO_INSDC_MAPPING["SO:0000655"] = "ncRNA"
 SO_INSDC_MAPPING["SO:0000035"] = "ncRNA"
 SO_INSDC_MAPPING["SO:0000077"] = "antisense_RNA"
 SO_INSDC_MAPPING["SO:0000122"] = "other"
@@ -183,6 +180,7 @@ def matches_pattern(pattern):
     return fn
 
 
+@lru_cache(maxsize=None)
 def as_so_term(rna_type: str) -> str:
     if re.match(SO_PATTERN, rna_type):
         return rna_type

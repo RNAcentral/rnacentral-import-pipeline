@@ -3,14 +3,16 @@ include { ensembl } from './metadata/ensembl'
 include { taxonomy } from './metadata/taxonomy'
 
 workflow parse_metadata {
-  emit: data
   main:
-    Channel.empty() \
+    // Taxonomy is always refreshed: any database can carry a taxid NCBI added since
+    // the last run, and populate_precompute fails on one missing from rnc_taxonomy.
+    channel.empty() \
     | mix(
       rfam(),
-      params.databases.ensembl._any.run ? ensembl() : Channel.empty(),
-      params.needs_taxonomy ? taxonomy() : Channel.empty(),
+      (params.databases.ensembl?.run || params.databases.ensembl?.compara?.run || params.databases.tarbase?.run || params.databases.lncbase?.run) ? ensembl() : channel.empty(),
+      taxonomy(),
     ) \
     | flatten \
     | set { data }
+  emit: data
 }

@@ -18,7 +18,6 @@ import json
 import logging
 import operator as op
 import typing as ty
-from collections import Counter
 
 import attr
 from attr.validators import and_
@@ -48,8 +47,14 @@ FEATURE_TYPE_RNAS = set(
     ]
 )
 
+CODING_FEATURE_NAMES = {
+    "SO:0000234": "mRNA",
+    "SO:0000204": "5'UTR",
+    "SO:0000205": "3'UTR",
+}
 
-@attr.s(frozen=True)
+
+@attr.s(frozen=True, slots=True)
 class Entry:
     """
     This represents an RNAcentral entry that will be imported into the
@@ -60,20 +65,17 @@ class Entry:
     """
 
     # Also known as external_id
-    primary_id: str = attr.ib(validator=is_a(str), converter=str)
-    accession: str = attr.ib(validator=is_a(str), converter=str)
+    primary_id: str = attr.ib(validator=is_a(str))
+    accession: str = attr.ib(validator=is_a(str))
     ncbi_tax_id: int = attr.ib(validator=is_a(int))
-    database: str = attr.ib(
-        validator=is_a(str),
-        converter=lambda s: str(s.upper()),
-    )
-    sequence: str = attr.ib(validator=is_a(str), converter=str)
+    database: str = attr.ib(validator=is_a(str), converter=str.upper)
+    sequence: str = attr.ib(validator=is_a(str))
     regions: ty.List[SequenceRegion] = attr.ib(validator=is_a(list))
     rna_type: str = attr.ib(
         validator=utils.matches_pattern(utils.SO_PATTERN),
         converter=utils.as_so_term,
     )
-    url: str = attr.ib(validator=is_a(str), converter=str)
+    url: str = attr.ib(validator=is_a(str))
     seq_version: str = attr.ib(
         validator=and_(is_a(str), utils.matches_pattern(r"^\d+$")),
         converter=lambda r: str(int(float(r))),
@@ -86,9 +88,6 @@ class Entry:
     related_diseases: ty.List[str] = utils.possibly_empty(list)
 
     chromosome: str = utils.optionally(str)
-    species: str = utils.optionally(str)
-    common_name: str = utils.optionally(str)
-    lineage: str = utils.optionally(str)
     gene: str = utils.optionally(str)
     locus_tag: str = utils.optionally(str)
     optional_id: str = utils.optionally(str)
@@ -114,6 +113,10 @@ class Entry:
     features: ty.List[SequenceFeature] = utils.possibly_empty(list)
     interactions: ty.List[Interaction] = utils.possibly_empty(list)
     go_annotations: ty.List[GoTermAnnotation] = utils.possibly_empty(list)
+
+    ## Track and cache validity for speed when writing. eq/repr excluded so this
+    ## mutable cache stays out of the frozen value object's identity.
+    _valid: ty.Optional[bool] = attr.ib(default=None, init=False, eq=False, repr=False)
 
     @property
     def database_name(self) -> str:
@@ -153,6 +156,8 @@ class Entry:
         """
         if self.rna_type in FEATURE_TYPE_RNAS:
             return utils.SO_INSDC_MAPPING[self.rna_type]
+        if self.rna_type in CODING_FEATURE_NAMES:
+            return CODING_FEATURE_NAMES[self.rna_type]
         return "ncRNA"
 
     @property
@@ -214,6 +219,13 @@ class Entry:
         return str(md5(self.sequence.encode("utf-8")))
 
     def is_valid(self) -> bool:
+        if self._valid is not None:
+            return self._valid
+        res = self._compute_is_valid()
+        object.__setattr__(self, "_valid", res)
+        return res
+
+    def _compute_is_valid(self) -> bool:
         """
         Detect if this entry is valid. This means it is neither too short (< 10
         nt) not too long (> 1000000 nts) and has less than 10% N's.
@@ -229,15 +241,13 @@ class Entry:
             LOGGER.warn("%s is too long (%s)", self.accession, length)
             return False
 
-        counts = Counter(self.sequence)
-        fraction = float(counts.get("N", 0)) / float(len(self.sequence))
+        counts = self.sequence.count("N")
+        fraction = float(counts) / float(length)
         if fraction > 0.1:
-            LOGGER.warn(
-                "%s has too many (%i/%i) N's", self.accession, counts["N"], length
-            )
+            LOGGER.warn("%s has too many (%i/%i) N's", self.accession, counts, length)
             return False
 
-        if self.rna_type == "SO:0000234":
+        if self.rna_type == "SO:0000234" and self.database != "ENSEMBL_CODING":
             LOGGER.warn("Skipping a mRNA")
             return False
 
@@ -287,18 +297,18 @@ class Entry:
         # pylint: disable=no-member
         return self.secondary_structure.writeable(self.accession)
 
-    def write_sequence(self) -> ty.Iterable[ty.List[str]]:
+    def write_sequence(self) -> ty.Iterable[ty.List]:
         if not self.is_valid():
             return
         yield [
             self.crc64(),
-            str(len(self.sequence)),
+            len(self.sequence),
             self.sequence,
             self.database_name,
             self.accession,
             self.optional_id,
             self.seq_version,
-            str(self.ncbi_tax_id),
+            self.ncbi_tax_id,
             self.md5(),
         ]
 

@@ -14,16 +14,10 @@ limitations under the License.
 """
 
 import re
-import typing as ty
-
-import attr
 
 from rnacentral_pipeline.databases import data
-
 from rnacentral_pipeline.databases.helpers import embl
 from rnacentral_pipeline.databases.helpers import publications as pubs
-
-from rnacentral_pipeline.databases.ensembl.vertebrates.context import Context
 
 URL = "http://www.ensembl.org/Homo_sapiens/Transcript/Summary?t={transcript}"
 
@@ -35,15 +29,6 @@ CODING_RNA_TYPES = set(
         "crispr",
     ]
 )
-
-
-class CouldNotTrimDescription(Exception):
-    """
-    Raised when a description could not be trimmed to only the organisms
-    suffix.
-    """
-
-    pass
 
 
 def references():
@@ -81,15 +66,14 @@ def rna_type(inference, feature, xref_data):
     return inference.infer_rna_type(xref_data, base_type)
 
 
-def description(context, gene, entry):
+def description(context, gene, entry, species, common_name=None):
     """
     Generate a description for the entry based upon the locus this is a part
     of. This will be of the form 'Homo sapiens (human) lncRNA xist
     """
 
-    species = entry.species
-    if entry.common_name:
-        species += " (%s)" % entry.common_name
+    if common_name:
+        species += " (%s)" % common_name
 
     gene_name = notes(gene)
     if gene_name and len(gene_name) == 1:
@@ -119,10 +103,9 @@ def seq_version(feature):
     Compute the sequence version, if any, of the given id.
     """
 
-    acc = accession(feature)
-    if "." in acc:
-        return acc.split(".", 1)[1]
-    return "1"
+    # Only a trailing number: RefSeq ids can be locations (NC_001566.1:6734..6802)
+    found = re.match(r"^[^.:]+\.(\d+)$", accession(feature))
+    return found.group(1) if found else "1"
 
 
 def transcript(feature):
@@ -161,6 +144,18 @@ def accession(feature):
     return acc
 
 
+# Ensembl stable ids (and MGP mouse-strain ids) are unique across species; local ids like '1-RA' are not
+STABLE_ID = re.compile(r"^(ENS[A-Z]*T\d|MGP_)")
+# Release 29: Ensembl gave each of these stable-id prefixes to two genomes
+SHARED_PREFIX = re.compile(r"^ENS(HGA|MMW|ZGS|WEM|MTQ|BQF|BDQ|ELI|JBH)T\d")
+
+
+def unique_accession(acc, gca):
+    if gca and (not STABLE_ID.match(acc) or SHARED_PREFIX.match(acc)):
+        return "%s:%s" % (gca, acc)
+    return acc
+
+
 def url(feature):
     """
     Get the URL for the given Enesmbl feature.
@@ -183,13 +178,6 @@ def organism_naming(record):
         common_name = match.group(1)
         species = re.sub(pattern, "", species).strip()
     return (species, common_name)
-
-
-def is_transcript(feature):
-    """
-    Check if this feature is a transcript.
-    """
-    return transcript(feature) is not None
 
 
 def notes(feature):

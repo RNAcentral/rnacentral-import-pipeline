@@ -12,6 +12,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 """
+
 import json
 import logging
 import operator as op
@@ -118,12 +119,12 @@ def parse_baseline(tpms, sdrf_path, lookup):
             null_values=["NA"],
         )
         .with_columns(
-            pl.selectors.matches("^g\d+")
+            pl.selectors.matches(r"^g\d+")
             .str.split(",")
             .list.eval(pl.element().cast(pl.Float64))
         )
-        .with_columns(pl.selectors.matches("^g\d+").list.median())
-        .filter(pl.any_horizontal(pl.selectors.matches("^g\d+").gt(0.5)))
+        .with_columns(pl.selectors.matches(r"^g\d+").list.median())
+        .filter(pl.any_horizontal(pl.selectors.matches(r"^g\d+").gt(0.5)))
         .with_columns(experiment=pl.lit(tpms.parent.parts[-1]))
     )
     if "Gene ID" in tpms_data.columns:
@@ -178,7 +179,9 @@ def parse(handle, lookup):
         pl.scan_ndjson(handle).group_by("urs_taxid").agg(pl.col("experiment"))
     )
 
-    lookup_data = pl.scan_csv(lookup)
+    ## The lookup keeps accessions matched only on synonyms, whose gene is
+    ## null; the hits were joined on gene so only those rows can be entries
+    lookup_data = pl.scan_csv(lookup).filter(pl.col("gene").is_not_null())
     ## Join against lookup to get the rest of the required information
     hits = grouped_data.join(lookup_data, on="urs_taxid", how="inner").collect(
         streaming=True

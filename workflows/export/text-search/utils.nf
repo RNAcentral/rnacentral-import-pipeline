@@ -1,6 +1,18 @@
+process fetch_schema {
+  errorStrategy 'retry'
+  maxRetries 3
+
+  output:
+  path('schema.xsd')
+
+  script:
+  """
+  curl -fsSL ${params.export.search.schema} -o schema.xsd
+  """
+}
+
 process fetch {
   tag { "${query.baseName}" }
-  containerOptions "--contain --workdir $baseDir/work/tmp --bind $baseDir"
 
   input:
   val(max_count)
@@ -16,9 +28,8 @@ process fetch {
 }
 
 process group {
-  memory params.search_export.memory
+  memory params.export.search.memory
   tag { "${name}" }
-  containerOptions "--contain --workdir $baseDir/work/tmp --bind $baseDir"
 
   input:
   tuple val(name), path("raw.json"), val(max_count)

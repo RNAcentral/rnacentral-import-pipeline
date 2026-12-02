@@ -13,11 +13,15 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-
 import click
 
+from rnacentral_pipeline.databases.ensembl import urls as ensembl_urls
+from rnacentral_pipeline.output_format import format_option
 from rnacentral_pipeline.rnacentral import attempted
-from rnacentral_pipeline.rnacentral.genome_mapping import blat, urls, igv, update_assemblies
+from rnacentral_pipeline.rnacentral.genome_mapping import (
+    blat,
+    remote_files,
+)
 
 
 @click.group("genome-mapping")
@@ -52,11 +56,13 @@ def hits_json(assembly_id, hits, output):
 
 @hits.command("as-importable")
 @click.argument("hits", default="-", type=click.File("rb"))
-@click.argument("output", default="-", type=click.File("w", lazy=False))
+@click.argument("output", type=click.Path())
+@format_option
 def as_importable(hits, output):
     """
-    Convert a json-line file into a CSV that can be used for import by pgloader.
-    This is lossy as it only keeps the things needed for the database.
+    Convert a json-line file into a CSV/Parquet file that can be loaded into
+    Postgres. Format is governed by ``--format``/``RNAC_OUTPUT_FORMAT``
+    (CSV by default). Lossy: only keeps the columns the loader needs.
     """
     blat.write_importable(hits, output)
 
@@ -75,56 +81,40 @@ def select_hits(hits, output, sort=False):
     blat.select_pickle(hits, output, sort=sort)
 
 
-@cli.command("url-for")
-@click.option("--kind", default="fa", type=click.Choice(["fa", "gff3"]))
-@click.option("--host", default="ensembl")
-@click.argument("species")
-@click.argument("assembly_id")
-@click.argument("output", default="-", type=click.File("w"))
-def find_remote_url(species, assembly_id, output, host=None, kind=None):
+@hits.command("shard-plan")
+@click.option(
+    "--max-bases",
+    type=int,
+    default=blat.MAX_SHARD_BASES,
+    help="Largest number of target bases to put in one shard",
+)
+@click.argument("fai", default="-", type=click.File("r"))
+@click.argument("output", type=click.Path())
+def shard_plan(fai, output, max_bases):
     """
-    Determine the remote URL to fetch the genome or coordinates for a given species/assembly.
-    The url is written to the output file and may include '*'.
+    Split the sequences in a samtools .fai into shards of at most --max-bases,
+    writing the names in each shard to its own file under OUTPUT. blat cannot
+    index a target over 2^32 bases, so genomes past that must be aligned one
+    shard at a time.
     """
-    url = urls.url_for(species, assembly_id, kind=kind, host=host)
-    output.write(url)
+    blat.write_shard_plan(fai, output, max_bases=max_bases)
 
 
-@cli.command("urls-for")
-@click.argument("filename", default="-", type=click.File("r"))
+@cli.command("remote-files")
+@click.option("--location", default=ensembl_urls.DEFAULT_JSON_URL)
+@click.argument("assemblies", type=click.File("r"))
 @click.argument("output", default="-", type=click.File("w"))
-def find_remote_urls(filename, output):
+def find_remote_files(assemblies, output, location=None):
     """
-    Determine the remote URL to fetch a the genomes for all entries in a file,
-    where the file is a csv of species,assembly. The urls is written to the
-    output file and may include '*'.
+    Add the genome and GFF3 URLs from species.json to a csv of
+    species,assembly_id,taxid,gca_accession, dropping assemblies it lacks.
     """
-    urls.write_urls_for(filename, output)
+    remote_files.write(location, assemblies, output)
 
 
 @cli.command("create-attempted")
 @click.argument("filename", type=click.File("r"))
 @click.argument("assembly_id")
-@click.argument("output", type=click.File("w"))
+@click.argument("output", type=click.Path())
 def parse_attempted_sequences(filename, assembly_id, output):
     attempted.genome_mapping(filename, assembly_id, output)
-
-
-@cli.command("update-assemblies")
-@click.option("--db-url", envvar="PGDATABASE")
-def sync_assemblies(db_url):
-    """
-    Check ensembl_assembly entries against Ensembl FTP and update outdated URLs/assembly IDs.
-    """
-    update_assemblies.update(db_url)
-
-
-@cli.command("igv")
-@click.argument("species")
-@click.argument("assembly_id")
-@click.argument("output", default="-", type=click.File("w"))
-def find_url_and_create_json(species, assembly_id, output):
-    """
-    Check which files are available to be used by IGV
-    """
-    igv.create_json(species, assembly_id, output)

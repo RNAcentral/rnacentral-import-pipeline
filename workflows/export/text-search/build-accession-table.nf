@@ -11,12 +11,9 @@ process find_partitions {
 
   script:
   """
-  psql \
-    -c 'COPY (SELECT id, descr from rnc_database) TO STDOUT (FORMAT CSV)' \
-  "\$PGDATABASE" | \
-  awk -F, '{
-    print "xref_p"\$1"_not_deleted,"\$2
-  }' > partitions.csv
+  psql -v ON_ERROR_STOP=1 \
+    -c "COPY (SELECT 'xref_p' || id || '_not_deleted', descr FROM rnc_database) TO STDOUT (FORMAT CSV)" \
+  "\$PGDATABASE" > partitions.csv
   """
 }
 
@@ -61,8 +58,8 @@ process finalize_accession_table {
 workflow build_search_accessions {
   take: ready
   main:
-    Channel.fromPath('files/search-export/build-accessions/insert.sql') | set { chunk_sql }
-    Channel.fromPath('files/search-export/build-accessions/post-insert.sql') | set { post_sql }
+    channel.fromPath('files/search-export/build-accessions/insert.sql') | set { chunk_sql }
+    channel.fromPath('files/search-export/build-accessions/post-insert.sql') | set { post_sql }
 
     find_partitions | splitCsv | set { partitions }
 
@@ -73,7 +70,7 @@ workflow build_search_accessions {
     | build_accession_table \
     | collect \
     | combine(post_sql) \
-    | map { it[-1] } \
+    | map { row -> row[-1] } \
     | finalize_accession_table \
     | set { built }
   emit: built

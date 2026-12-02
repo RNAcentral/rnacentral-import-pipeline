@@ -20,7 +20,6 @@ import re
 import typing as ty
 
 import attr
-from attr.validators import in_
 from attr.validators import instance_of as is_a
 from attr.validators import optional
 from furl import furl
@@ -48,16 +47,16 @@ class UnknownPublicationType(Exception):
     pass
 
 
-@attr.s(frozen=True)
+@attr.s(frozen=True, slots=True)
 class Reference(object):
     """
     This stores the data for a reference that will be written to out to csv
     files.
     """
 
-    authors: str = attr.ib(validator=is_a(str), converter=str)
-    location: str = attr.ib(validator=is_a(str), converter=str)
-    title: ty.Optional[str] = attr.ib(validator=optional(is_a(str)), converter=str)
+    authors: str = attr.ib(validator=is_a(str))
+    location: str = attr.ib(validator=is_a(str))
+    title: ty.Optional[str] = attr.ib(validator=optional(is_a(str)))
     pmid: ty.Optional[int] = attr.ib(validator=optional(is_a(int)))
     doi: ty.Optional[str] = attr.ib(validator=optional(is_a(str)))
     pmcid: ty.Optional[str] = attr.ib(validator=optional(is_a(str)), default=None)
@@ -75,15 +74,6 @@ class Reference(object):
         ]
 
         return md5("".join(data).encode("utf-8"))
-
-    def writeable_generic_pubmed(self):
-        return [
-            self.pmid,
-            self.authors,
-            self.location,
-            self.title,
-            self.doi,
-        ]
 
     def writeable(self, extra):
         data = [self.md5()]

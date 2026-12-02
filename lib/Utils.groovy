@@ -16,7 +16,26 @@ static def write_ordered(output, scriptNames) {
 }
 
 static def must_release(to_import, databases) {
-  return databases.inject(false) { s, e -> 
+  return databases.inject(false) { s, e ->
     s || (e.value && databases[e.key].get('release', true))
   };
+}
+
+// Flags derived from params.databases, shared by the entry points.
+static def will_run(db) {
+  return db instanceof Map && db.get('run', false);
+}
+
+static def should_release(databases) {
+  // A compara-only run has ensembl.run = false but still has to load its table.
+  def compara = databases.get('ensembl')?.get('compara')
+  return databases.any { _key, db -> will_run(db) && db.get('release', true) } || will_run(compara);
+}
+
+static def needs_publications(databases, skip) {
+  return !skip && databases.any { _key, db -> will_run(db) };
+}
+
+static def needs_taxonomy(databases) {
+  return databases.any { _key, db -> will_run(db) && db.get('needs_taxonomy', false) };
 }

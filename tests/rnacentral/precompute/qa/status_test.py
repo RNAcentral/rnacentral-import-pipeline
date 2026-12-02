@@ -13,6 +13,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+import attr
 import pytest
 
 from rnacentral_pipeline.rnacentral.precompute.data import context as ctx
@@ -20,14 +21,16 @@ from rnacentral_pipeline.rnacentral.precompute.qa import status as qa
 
 from .. import helpers
 
+pytestmark = pytest.mark.db
+
 
 @pytest.mark.parametrize(
     "rna_id,rna_type,flag",
     [  # pylint: disable=no-member
         ("URS0000400378_30527", "tRNA", False),
         ("URS000058E89C_39432", "rRNA", False),
-        ("URS000061A10B_9606", "tRNA", False),
-        ("URS00008CF5BF_36987", "rRNA", True),
+        ("URS00001617C4_484019", "tRNA", False),
+        ("URS0000000037_859192", "rRNA", True),
         ("URS00009F92C9_358574", "rRNA", False),
         ("URS0000010837_7227", "misc_RNA", True),
     ],
@@ -44,7 +47,7 @@ def test_can_detect_possible_contamination(rna_id, rna_type, flag):
     [  # pylint: disable=no-member
         ("URS0000400378_30527", "tRNA", False),
         ("URS000058E89C_39432", "rRNA", False),
-        ("URS000061A10B_9606", "tRNA", False),
+        ("URS00001617C4_484019", "tRNA", False),
         ("URS0000866382_511983", "tRNA", False),
         ("URS000099C38D_77133", "rRNA", True),
         ("URS00009ED984_77133", "rRNA", True),
@@ -64,7 +67,7 @@ def test_can_detect_incomplete_sequence(rna_id, rna_type, flag):
     [  # pylint: disable=no-member
         ("URS0000400378_30527", "tRNA", False),
         ("URS000058E89C_39432", "rRNA", False),
-        ("URS000061A10B_9606", "tRNA", False),
+        ("URS00001617C4_484019", "tRNA", False),
         ("URS0000866382_1000416", "tRNA", True),
         ("URS00009ED984_77133", "rRNA", False),
         ("URS0000A80D0E_60711", "rRNA", True),
@@ -131,3 +134,56 @@ def test_can_detect_problems_with_mismatched_rna_types(rna_id, rna_type, flag):
 def test_can_add_messages(rna_id, rna_type, messages):
     context, sequence = helpers.load_data(rna_id)
     assert qa.status(context, sequence, rna_type).messages() == messages
+
+
+def test_mrna_only_sequences_are_not_qa_checked():
+    from .. import builders
+
+    hit = builders.rfam_hit(
+        "RF00177", "SO:0000650", sequence_completeness=0.3, model_domain="Bacteria"
+    )
+    mrna = builders.sequence(
+        accessions=[builders.accession("ENSEMBL_CODING", "SO:0000204")],
+        rfam_hits=[hit],
+    )
+    status = qa.status(builders.context(), mrna, "ncRNA")
+    fields = attr.fields(type(status))
+    assert [getattr(status, f.name).has_issue for f in fields] == [None] * 7
+    assert not status.has_issue
+
+    shared = builders.sequence(
+        accessions=[
+            builders.accession("ENSEMBL_CODING", "SO:0000204"),
+            builders.accession("ENA", "SO:0000204"),
+        ],
+        rfam_hits=[hit],
+    )
+    assert qa.status(
+        builders.context(), shared, "ncRNA"
+    ).possible_contamination.has_issue
+
+
+def test_sequences_without_active_accessions_are_still_qa_checked():
+    from .. import builders
+
+    hit = builders.rfam_hit(
+        "RF00177", "SO:0000650", sequence_completeness=0.3, model_domain="Bacteria"
+    )
+    retired = builders.sequence(accessions=[], rfam_hits=[hit])
+    status = qa.status(builders.context(), retired, "rRNA")
+    assert status.incomplete_sequence.has_issue is not None
+
+
+def test_repetitive_region_is_ok_without_a_repeatmasker_result():
+    # The column is NOT NULL in the QA table, so no result must not be null.
+    from .. import builders
+
+    status = qa.status(builders.context(), builders.sequence(), "rRNA")
+    assert status.from_repetitive_region.has_issue is False
+
+
+def test_repetitive_region_flags_a_repeatmasker_hit():
+    from .. import builders
+
+    status = qa.status(builders.context(), builders.sequence(from_repeat=True), "rRNA")
+    assert status.from_repetitive_region.has_issue is True

@@ -13,8 +13,12 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+import datetime as dt
+
 import pytest
 
+from rnacentral_pipeline.databases.data import Reference
+from rnacentral_pipeline.databases.helpers import publications as pubs
 from rnacentral_pipeline.databases.pdb import fetch, helpers
 from rnacentral_pipeline.databases.pdb.data import ChainInfo
 
@@ -84,3 +88,81 @@ def test_can_compute_correct_rna_types(product: str, expected):
 def test_can_detect_if_is_ncrna(pdb, chain, expected):
     info = load(pdb, chain)
     assert helpers.is_ncrna(info) == expected
+
+
+def test_description_omits_source_when_organism_name_is_missing():
+    # organism_scientific_name is None whenever PDBe's API doesn't supply one
+    # (e.g. no organism recorded for some viral RNA) - description() used to
+    # interpolate that into the string regardless, producing a dangling
+    # "... from  (PDB ...)" (or literal "... from None ...") in the stored
+    # description. The whole "from <source>" phrase is dropped instead.
+    info = ChainInfo(
+        pdb_id="3t4b",
+        chain_id="A",
+        release_date=dt.datetime(2011, 10, 12),
+        experimental_method="X-ray diffraction",
+        entity_id=1,
+        taxids=[32630],
+        resolution=3.55,
+        title="Crystal Structure of the HCV IRES pseudoknot domain",
+        sequence="CCUCCCGGG",
+        molecule_names=["HCV IRES pseudoknot domain plus crystallization module"],
+        molecule_type="RNA",
+        organism_scientific_name=None,
+    )
+    assert (
+        helpers.description(info)
+        == "HCV IRES pseudoknot domain plus crystallization module (PDB 3T4B, chain A)"
+    )
+
+
+def publication(**overrides):
+    """A PDBe publication record, as fetch.py hands it to as_reference."""
+    row = {
+        "pubmed_id": None,
+        "doi": None,
+        "title": "Structures of the bacterial ribosome in classical and hybrid states",
+        "journal_info": {"pdb_abbreviation": "Science"},
+        "author_list": [],
+    }
+    row.update(overrides)
+    return row
+
+
+def test_a_pubmed_id_wins_over_a_doi():
+    # Production: 4V9D is referenced as PMID 21596992 / doi 10.1126/science.1202692
+    ref = helpers.as_reference(
+        publication(pubmed_id="21596992", doi="10.1126/science.1202692")
+    )
+    assert ref == pubs.reference(21596992)
+
+
+@pytest.mark.parametrize(
+    "doi", ["10.1126/science.1202692", "DOI:10.1126/science.1202692"]
+)
+def test_a_doi_is_used_when_there_is_no_pubmed_id(doi):
+    assert helpers.as_reference(publication(doi=doi)) == pubs.reference(
+        "doi:10.1126/science.1202692"
+    )
+
+
+def test_without_ids_the_reference_is_built_from_the_record():
+    # Older production rows (e.g. reference 446176) keep the commas inside each
+    # name; the current code drops them, as its comment intends.
+    ref = helpers.as_reference(
+        publication(
+            author_list=[
+                {"full_name": "Zhang, D.", "last_name": "Zhang", "first_name": "D."},
+                {"full_name": None, "last_name": "Yan", "first_name": "K."},
+                {"full_name": None, "last_name": "Liu", "first_name": None},
+            ],
+            journal_info={"pdb_abbreviation": "Nat.Struct.Mol.Biol."},
+        )
+    )
+    assert ref == Reference(
+        authors="Zhang D., Yan K., Liu",
+        location="Nat.Struct.Mol.Biol.",
+        title="Structures of the bacterial ribosome in classical and hybrid states",
+        pmid=None,
+        doi=None,
+    )
