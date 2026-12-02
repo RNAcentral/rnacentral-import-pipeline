@@ -17,8 +17,56 @@ import re
 from functools import lru_cache
 
 import attr
-from attr.validators import instance_of as is_a
-from attr.validators import optional
+from attr.validators import instance_of as _attrs_is_a
+from attr.validators import optional as _attrs_optional
+
+
+# ponytail: plain closures instead of attrs' validator objects. The isinstance
+# check is the same; attrs' own validator runs only on failure, so the error
+# raised is unchanged. Validators are called per field on every Entry.
+def is_a(instance_type):
+    slow = _attrs_is_a(instance_type)
+
+    def validate(inst, attribute, value):
+        if not isinstance(value, instance_type):
+            slow(inst, attribute, value)
+
+    return validate
+
+
+def optional_is_a(instance_type):
+    slow = _attrs_optional(_attrs_is_a(instance_type))
+
+    def validate(inst, attribute, value):
+        if value is not None and not isinstance(value, instance_type):
+            slow(inst, attribute, value)
+
+    return validate
+
+
+# ponytail: fused validation. A class built with
+# field_transformer=strip_validators(store) has its field validators removed
+# from the generated __init__ and kept in store; its __attrs_post_init__ does
+# one inline check and calls run_validators only on failure, so the first
+# original validator to fail, in field order, raises the same error as before.
+def strip_validators(store):
+    def transform(cls, fields):
+        store.update((f.name, f.validator) for f in fields if f.validator)
+        return [f.evolve(validator=None) for f in fields]
+
+    return transform
+
+
+def run_validators(inst, store):
+    # The final Attribute with its validator restored is the one attrs
+    # passed before (alias is only filled in after the transformer).
+    for field in attr.fields(type(inst)):
+        validator = store.get(field.name)
+        if validator:
+            validator(
+                inst, field.evolve(validator=validator), getattr(inst, field.name)
+            )
+
 
 SO_PATTERN = re.compile(r"^SO:\d+$")
 
@@ -152,7 +200,7 @@ def optionally(instance_type, **kwargs):
     """
     Return an attribute that is either none or of the given type.
     """
-    return attr.ib(validator=optional(is_a(instance_type)), default=None, **kwargs)
+    return attr.ib(validator=optional_is_a(instance_type), default=None, **kwargs)
 
 
 def possibly_empty(instance_type, **kwargs):
@@ -171,8 +219,10 @@ def possibly_empty(instance_type, **kwargs):
 
 
 def matches_pattern(pattern):
+    match = re.compile(pattern).match
+
     def fn(instance, attribute, value):
-        if not re.match(pattern, value):
+        if not match(value):
             raise TypeError(
                 "Bad value (%s) for %s in %s" % (value, attribute, instance)
             )

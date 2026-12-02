@@ -18,8 +18,13 @@ import operator as op
 import typing as ty
 
 import attr
-from attr.validators import instance_of as is_a
 from attrs import field, frozen
+
+from rnacentral_pipeline.databases.data.utils import (
+    is_a,
+    run_validators,
+    strip_validators,
+)
 
 
 class UnknownStrand(Exception):
@@ -52,6 +57,13 @@ class Strand(enum.Enum):
     def build(cls, value):
         if isinstance(value, float) and int(value) == value:
             value = int(value)
+        # ponytail: one dict lookup in place of three sets rebuilt per call;
+        # a miss or an unhashable value falls through to the original checks,
+        # so the same exceptions escape.
+        try:
+            return _STRAND_BY_VALUE[value]
+        except (KeyError, TypeError):
+            pass
         if value in {1, "+", "1", Strand.forward}:
             return cls.forward
         if value in {-1, "-", "-1", Strand.reverse}:
@@ -71,6 +83,13 @@ class Strand(enum.Enum):
 
     def display_int(self):
         return self.value
+
+
+_STRAND_BY_VALUE = {
+    **dict.fromkeys((1, "+", "1", Strand.forward), Strand.forward),
+    **dict.fromkeys((-1, "-", "-1", Strand.reverse), Strand.reverse),
+    **dict.fromkeys((0, ".", Strand.unknown), Strand.unknown),
+}
 
 
 # @enum.unique
@@ -212,7 +231,10 @@ class CoordinateSystem:
         return self.as_one_based(location)
 
 
-@frozen(hash=True, slots=True)
+_EXON_VALIDATORS = {}
+
+
+@frozen(hash=True, slots=True, field_transformer=strip_validators(_EXON_VALIDATORS))
 class Exon:
     start: int = field(validator=is_a(int))
     stop: int = field(validator=is_a(int))
@@ -226,6 +248,12 @@ class Exon:
         if value < self.start:
             raise ValueError("stop (%i) must be >= start (%i)" % (value, self.start))
 
+    def __attrs_post_init__(self):
+        start = self.start
+        stop = self.stop
+        if not (isinstance(start, int) and isinstance(stop, int) and stop >= start):
+            run_validators(self, _EXON_VALIDATORS)
+
 
 def as_sorted_exons(raw):
     exons = []
@@ -237,7 +265,10 @@ def as_sorted_exons(raw):
     return tuple(sorted(exons, key=op.attrgetter("start")))
 
 
-@frozen(hash=True, slots=True)
+_REGION_VALIDATORS = {}
+
+
+@frozen(hash=True, slots=True, field_transformer=strip_validators(_REGION_VALIDATORS))
 class SequenceRegion:
     assembly_id: str = field(validator=is_a(str), converter=str)
     chromosome: str = field(validator=is_a(str), converter=str)
@@ -247,6 +278,16 @@ class SequenceRegion:
         validator=is_a(CoordinateSystem),
         converter=CoordinateSystem.build,
     )
+
+    def __attrs_post_init__(self):
+        if not (
+            isinstance(self.assembly_id, str)
+            and isinstance(self.chromosome, str)
+            and isinstance(self.strand, Strand)
+            and isinstance(self.exons, tuple)
+            and isinstance(self.coordinate_system, CoordinateSystem)
+        ):
+            run_validators(self, _REGION_VALIDATORS)
 
     @property
     def start(self):
