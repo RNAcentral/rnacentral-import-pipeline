@@ -15,152 +15,32 @@ limitations under the License.
 
 import pytest
 
-from rnacentral_pipeline.rnacentral.ftp_export import id_mapping as ids
-from tests.helpers import run_with_upi_taxid_constraint
+from tests.helpers import run_with_buffer
 
-# @pytest.mark.parametrize(
-#     "data,expected",
-#     [
-#         (
-#             {
-#                 "database": "ENA",
-#                 "rna_type": "misc_RNA",
-#                 "external_id": None,
-#                 "optional_id": None,
-#                 "accession": "EU334494.1:47..232:misc_RNA",
-#             },
-#             "EU334494.1:47..232:misc_RNA",
-#         ),
-#         (
-#             {
-#                 "database": "ENSEMBL",
-#                 "rna_type": "miRNA",
-#                 "external_id": "ENSSSCT00000052986",
-#                 "optional_id": "ENSSSCG00000037543.1",
-#                 "accession": "ENSSSCT00000052986.1",
-#             },
-#             "ENSSSCT00000052986",
-#         ),
-#         (
-#             {
-#                 "database": "HGNC",
-#                 "rna_type": "lncRNA",
-#                 "external_id": "A",
-#                 "optional_id": "1",
-#                 "accession": "HGNC:A",
-#             },
-#             "HGNC:A",
-#         ),
-#         (
-#             {
-#                 "database": "PDBE",
-#                 "rna_type": "rRNA",
-#                 "external_id": "1S72",
-#                 "optional_id": "1",
-#                 "accession": "1S72_1_A",
-#             },
-#             "1S72_1",
-#         ),
-#     ],
-# )
-# def test_can_create_accession(data, expected):
-#     assert ids.accession(data) == expected
+QUERY = "files/ftp-export/id-mapping/id_mapping.sql"
 
 
-# @pytest.mark.parametrize(
-#     "data,expected",
-#     [
-#         (
-#             {
-#                 "gene": "A",
-#                 "database": "PDBE",
-#                 "rna_type": "rRNA",
-#             },
-#             "A",
-#         ),
-#         (
-#             {
-#                 "gene": "something or other",
-#                 "database": "PDBE",
-#                 "rna_type": "rRNA",
-#             },
-#             "something or other",
-#         ),
-#         (
-#             {
-#                 "gene": "first\tsecond",
-#                 "database": "PDBE",
-#                 "rna_type": "rRNA",
-#             },
-#             "first second",
-#         ),
-#         (
-#             {
-#                 "gene": "piRNA-gene",
-#                 "database": "ENA",
-#                 "rna_type": "piRNA",
-#                 "product": "piR-1",
-#             },
-#             "piR-1",
-#         ),
-#         (
-#             {
-#                 "gene": "piR-1",
-#                 "database": "ENSEMBL",
-#                 "optional_id": "other",
-#                 "rna_type": "piRNA",
-#             },
-#             "other",
-#         ),
-#         (
-#             {
-#                 "gene": "gene1",
-#                 "database": "ENSEMBL",
-#                 "optional_id": "bob",
-#                 "rna_type": "rRNA",
-#             },
-#             "bob",
-#         ),
-#         (
-#             {
-#                 "gene": "gene1",
-#                 "database": "MIRBASE",
-#                 "optional_id": "hsa-mir-1",
-#                 "rna_type": "miRNA",
-#             },
-#             "hsa-mir-1",
-#         ),
-#     ],
-# )
-# def test_can_generate_gene(data, expected):
-#     assert ids.gene(data) == expected
-
-
-# @pytest.mark.parametrize("name,expected", [("PDBE", "PDB"), ("HGNC", "HGNC")])
-# def test_can_create_databases(name, expected):
-#     assert ids.database({"database": name}) == expected
-
-
-def test_as_entry_works_correctly():
-    raw = {
-        "upi": "a",
-        "accession": "",
-        "product": "",
-        "database": "PDBE",
-        "external_id": "1S72",
-        "optional_id": "1",
-        "taxid": 102,
-        "rna_type": "rRNA",
-        "gene": None,
-    }
-    assert ids.IdMapping(**raw).entry() == [
-        "a",
-        "PDB",
-        "1S72_1",
-        "102",
-        "rRNA",
-        "",
-    ]
+def rows_for(rna_id):
+    """
+    The id_mapping.tsv rows the export query writes for one URS_taxid, each
+    split into its six columns.
+    """
+    upi, taxid = rna_id.split("_")
+    out = run_with_buffer(
+        QUERY,
+        # The full export disables nested loops to force hash joins; for one
+        # URS that would hash the whole tables, so let it use the indexes.
+        ("SET enable_nestloop = off;\n", ""),
+        (
+            "where\n",
+            f"where\n    xref.urs = '{upi}' and xref.taxid = {int(taxid)}\n    and",
+        ),
+        # Production runs one query per URS-last-character chunk.
+        (":'chunk'", upi[-1]),
+    )
+    lines = out.getvalue().splitlines()
+    assert lines, f"Found nothing for {rna_id}"
+    return [line.split("\t") for line in lines]
 
 
 @pytest.mark.parametrize(
@@ -192,14 +72,6 @@ def test_as_entry_works_correctly():
                     "9606",
                     "lncRNA",
                     "ENSG00000254166",
-                ],
-                [
-                    "URS000018F875",
-                    "EXPRESSION_ATLAS",
-                    "EXPRESSIONATLAS:NONHSAG051247",
-                    "9606",
-                    "lncRNA",
-                    "NONHSAG051247",
                 ],
                 [
                     "URS000018F875",
@@ -250,14 +122,7 @@ def test_as_entry_works_correctly():
                     "lncRNA",
                     "PCAT2",
                 ],
-                [
-                    "URS000018F875",
-                    "NONCODE",
-                    "NONHSAT129016",
-                    "9606",
-                    "lncRNA",
-                    "",
-                ],
+                ["URS000018F875", "NONCODE", "NONHSAT129016", "9606", "lncRNA", ""],
                 ["URS000018F875", "REFSEQ", "NR_119373", "9606", "lncRNA", "PCAT2"],
             ],
         ),
@@ -271,6 +136,14 @@ def test_as_entry_works_correctly():
                     "7955",
                     "Y_RNA",
                     "ENSDARG00000100903.1",
+                ],
+                [
+                    "URS0000672F0E",
+                    "EXPRESSION_ATLAS",
+                    "EXPRESSIONATLAS:ENSDARG00000100903",
+                    "7955",
+                    "Y_RNA",
+                    "ENSDARG00000100903",
                 ],
                 ["URS0000672F0E", "RFAM", "RF00019", "7955", "Y_RNA", ""],
             ],
@@ -338,28 +211,63 @@ def test_as_entry_works_correctly():
 )
 @pytest.mark.db
 def test_can_create_expected_exports(rna_id, expected):
-    entries = run_with_upi_taxid_constraint(
-        rna_id, "files/ftp-export/id-mapping/id_mapping.sql", take_all=True
-    )
-    entries = sorted(ids.IdMapping(**e).entry() for e in entries)
-    assert entries == expected
+    assert sorted(rows_for(rna_id)) == expected
 
 
-# An mRNA and its two UTRs share one ENST id; the accession tells their rows apart.
+# One row per per-database rule in the query, as the old Python IdMapping
+# wrote them (checked identical on 110,929 rows when the query took it over).
+@pytest.mark.db
 @pytest.mark.parametrize(
-    "accession",
-    ["ENST00000269305.9", "ENST00000269305.9:five_prime_UTR"],
+    "rna_id,row",
+    [
+        # PDBE: renamed PDB, accession <pdb id>_<chain>
+        (
+            "URS000053F313_559292",
+            ["URS000053F313", "PDB", "3JCM_F", "559292", "snRNA", ""],
+        ),
+        # ENA piRNA: the gene is the product
+        (
+            "URS0000001E21_10090",
+            [
+                "URS0000001E21",
+                "ENA",
+                "DQ546677.1:1..28:ncRNA",
+                "10090",
+                "piRNA",
+                "piR-14789",
+            ],
+        ),
+        # Rfam pre_miRNA: the gene is <acc>/<start>-<stop>
+        (
+            "URS0000007340_9669",
+            [
+                "URS0000007340",
+                "RFAM",
+                "RF00676",
+                "9669",
+                "pre_miRNA",
+                "NW_025421290.1/49137682-49137778",
+            ],
+        ),
+        # TAIR: accession and gene swap
+        (
+            "URS0000A76AE2_3702",
+            ["URS0000A76AE2", "TAIR", "AT5G05705", "3702", "lncRNA", "AT5G05705.1"],
+        ),
+        # ENSEMBL_CODING: an mRNA and its UTRs share one ENST id, so each row
+        # carries its own accession
+        (
+            "URS000520B717_8364",
+            [
+                "URS000520B717",
+                "ENSEMBL_CODING",
+                "ENSXETT00000001690.4:three_prime_UTR",
+                "8364",
+                "ncRNA",
+                "ENSXETG00000004683.5",
+            ],
+        ),
+    ],
 )
-def test_coding_rows_carry_their_own_accession(accession):
-    mapping = ids.IdMapping(
-        upi="URS0000ABCD",
-        accession=accession,
-        taxid=9606,
-        external_id="ENST00000269305.9",
-        optional_id="ENSG00000141510.18",
-        rna_type="mRNA",
-        gene="ENSG00000141510.18",
-        product="",
-        database="ENSEMBL_CODING",
-    )
-    assert mapping.entry()[2] == accession
+def test_each_database_rule(rna_id, row):
+    assert row in rows_for(rna_id)

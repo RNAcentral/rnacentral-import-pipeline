@@ -20,7 +20,6 @@ from rnacentral_pipeline.rnacentral.ftp_export import (
     fasta,
     go_terms,
     gpi,
-    id_mapping,
     parquet,
     release_note,
 )
@@ -45,17 +44,6 @@ def ftp_export_release_note(template_file, release, output, db_url):
     Write the release_note.txt file based off a given template.
     """
     release_note.write(template_file, release, output, db_url)
-
-
-@cli.command("id-mapping")
-@click.argument("tsv_file", type=click.File("r"))
-@click.argument("output", default="-", type=click.File("w"))
-def ftp_id_mapping(tsv_file, output):
-    """
-    This will parse the given raw tsv file and produce the final id mapping
-    file.
-    """
-    id_mapping.generate_file(tsv_file, output)
 
 
 @cli.group("sequences")
