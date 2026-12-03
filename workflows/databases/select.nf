@@ -3,6 +3,7 @@ nextflow.enable.dsl=2
 
 
 process check_db_md5 {
+  queue 'datamover'
   container ''
 
   input:
