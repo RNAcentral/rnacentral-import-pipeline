@@ -24,6 +24,7 @@ process build_id_mapping_chunk {
 }
 
 process merge_id_mapping {
+  cpus 4
   publishDir "${params.export.ftp.publish}/id_mapping/", mode: 'copy'
 
   input:
@@ -41,7 +42,7 @@ process merge_id_mapping {
 
   sort -T . -m -u chunk*.tsv > id_mapping.tsv
   head id_mapping.tsv > example.txt
-  gzip id_mapping.tsv
+  bgzip -@ ${task.cpus} id_mapping.tsv
   cat template.txt > readme.txt
   """
 }
