@@ -14,6 +14,9 @@ process fetch {
 }
 
 process parse {
+  // v3 peaks at 1.45 GB, over the cluster's 1 GB default
+  memory '4 GB'
+
   input:
   path(data)
 
