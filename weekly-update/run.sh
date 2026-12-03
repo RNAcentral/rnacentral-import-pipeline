@@ -23,6 +23,7 @@ ln -s weekly-update/update.config local.config
 
 make rust
 
+module load nextflow
 NF="nextflow"
 
 # Clean up previous run by nextflow
