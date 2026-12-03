@@ -18,21 +18,53 @@ from io import StringIO
 from rnacentral_pipeline.rnacentral.ftp_export import gpi
 
 
-def test_generic_query_no_filter():
-    sql = str(gpi.generic_query(gpi.GpiFilter.NONE))
-    assert "rnc_taxonomy" not in sql
+def test_generic_query_selects_subset_flags_from_taxonomy():
+    sql = str(gpi.generic_query())
+    # LEFT, so an entry missing from rnc_taxonomy still reaches the full file.
+    assert 'LEFT JOIN "rnc_taxonomy"' in sql
+    assert '"rnc_taxonomy"."rank"=\'species\' is_species' in sql
+    assert '"rnc_taxonomy"."reference_proteome" "in_reference_proteome"' in sql
+    assert "WHERE" in sql and "'species'" not in sql.split("WHERE", 1)[1]
 
 
-def test_generic_query_species_filter():
-    sql = str(gpi.generic_query(gpi.GpiFilter.SPECIES))
-    assert '"rnc_taxonomy"' in sql
-    assert "'species'" in sql
+def entry_for(urs_taxid, **flags):
+    return gpi.GpiEntry(
+        urs_taxid=urs_taxid,
+        description="d",
+        rna_type="miRNA",
+        symbol=None,
+        precursors=set(),
+        aliases=[],
+        **flags,
+    )
 
 
-def test_generic_query_reference_proteome_filter():
-    sql = str(gpi.generic_query(gpi.GpiFilter.REFERENCE_PROTEOME))
-    assert '"rnc_taxonomy"' in sql
-    assert "reference_proteome" in sql
+def test_write_routes_each_entry_to_its_subsets():
+    entries = [
+        entry_for("URS1_9606", is_species=True, in_reference_proteome=True),
+        entry_for("URS2_10090", is_species=True),
+        entry_for("URS3_1234", in_reference_proteome=True),
+        entry_for("URS4_5678"),
+    ]
+    full, species, reference = StringIO(), StringIO(), StringIO()
+    gpi.write(entries, full, species, reference)
+
+    def ids(out):
+        lines = out.getvalue().splitlines()
+        assert lines[0] == "!gpi-version: 1.2"
+        return [line.split("\t")[1] for line in lines[1:]]
+
+    assert ids(full) == ["URS1_9606", "URS2_10090", "URS3_1234", "URS4_5678"]
+    assert ids(species) == ["URS1_9606", "URS2_10090"]
+    assert ids(reference) == ["URS1_9606", "URS3_1234"]
+    # A subset line is the same line as in the full file.
+    assert species.getvalue().splitlines()[1] == full.getvalue().splitlines()[1]
+
+
+def test_write_gives_header_only_subsets_when_nothing_matches():
+    full, species, reference = StringIO(), StringIO(), StringIO()
+    gpi.write([entry_for("URS4_5678")], full, species, reference)
+    assert species.getvalue() == reference.getvalue() == "!gpi-version: 1.2\n"
 
 
 def test_gpi_write_output_format():

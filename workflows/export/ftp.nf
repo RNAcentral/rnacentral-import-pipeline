@@ -92,48 +92,21 @@ process rfam_go_matches {
   """
 }
 
+// One pass over the data writes the full GPI file and both subsets.
 process gpi {
   cpus 4
   memory params.export.ftp.gpi.memory
   publishDir "${params.export.ftp.publish}/gpi/", mode: 'copy'
 
   output:
-  path("rnacentral.gpi*")
+  path("rnacentral*.gpi*")
 
   script:
   """
-  rnac ftp-export gpi rnacentral.gpi
-  bgzip -@ ${task.cpus} -k rnacentral.gpi
-  """
-}
-
-process gpi_species {
-  cpus 4
-  memory params.export.ftp.gpi.memory
-  publishDir "${params.export.ftp.publish}/gpi/", mode: 'copy'
-
-  output:
-  path("rnacentral.species.gpi*")
-
-  script:
-  """
-  rnac ftp-export gpi --filter species rnacentral.species.gpi
-  bgzip -@ ${task.cpus} -k rnacentral.species.gpi
-  """
-}
-
-process gpi_reference_proteome {
-  cpus 4
-  memory params.export.ftp.gpi.memory
-  publishDir "${params.export.ftp.publish}/gpi/", mode: 'copy'
-
-  output:
-  path("rnacentral.reference_proteome.gpi*")
-
-  script:
-  """
-  rnac ftp-export gpi --filter reference-proteome rnacentral.reference_proteome.gpi
-  bgzip -@ ${task.cpus} -k rnacentral.reference_proteome.gpi
+  rnac ftp-export gpi rnacentral.gpi rnacentral.species.gpi rnacentral.reference_proteome.gpi
+  for f in rnacentral.gpi rnacentral.species.gpi rnacentral.reference_proteome.gpi; do
+    bgzip -@ ${task.cpus} -k \$f
+  done
   """
 }
 
@@ -155,8 +128,6 @@ workflow ftp {
     rfam_annotations(rfam_annotation_query, rfam_readme)
 
     gpi()
-    gpi_species()
-    gpi_reference_proteome()
     id_mapping()
     export_coordinates()
     ensembl_export()
@@ -169,8 +140,6 @@ workflow ftp {
         rfam_go_matches.out,
         rfam_annotations.out[0],
         gpi.out,
-        gpi_species.out,
-        gpi_reference_proteome.out,
         id_mapping.out,
         export_coordinates.out,
         ensembl_export.out,

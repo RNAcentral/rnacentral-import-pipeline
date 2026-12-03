@@ -123,16 +123,15 @@ def export_go_temrs(filename, output):
 
 @cli.command("gpi")
 @click.option("--db-url", envvar="PGDATABASE")
-@click.option(
-    "--filter",
-    "gpi_filter",
-    type=click.Choice(["none", "species", "reference-proteome"], case_sensitive=False),
-    default="none",
-    help="Filter: species-only or reference-proteome-only",
-)
-@click.argument("output", default="-", type=click.File("w"))
-def export_gpi(output, db_url, gpi_filter):
-    gpi.export(db_url, output, gpi_filter=gpi.GpiFilter(gpi_filter))
+@click.argument("output", type=click.File("w"))
+@click.argument("species", type=click.File("w"))
+@click.argument("reference_proteome", type=click.File("w"))
+def export_gpi(output, species, reference_proteome, db_url):
+    """
+    Write the GPI file of all active sequences, and its species-rank and
+    reference-proteome subsets, in one pass.
+    """
+    gpi.export(db_url, output, species, reference_proteome)
 
 
 @cli.group("coordinates")
