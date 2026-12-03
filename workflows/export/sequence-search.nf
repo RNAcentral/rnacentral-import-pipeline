@@ -36,7 +36,7 @@ process create_fasta {
   def ordered = "${name}-ordered.fasta"
   """
   set -o pipefail
-  json2fasta.py ${json} - | rnac ftp-export sequences valid-nhmmer - ${ordered}
+  json2fasta --wrap 60 ${json} - | rnac ftp-export sequences valid-nhmmer - ${ordered}
   md5sum ${ordered} > ${name}.hash
   mv ${ordered} ${name}.fasta
   mkdir -p splits

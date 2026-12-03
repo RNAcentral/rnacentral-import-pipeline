@@ -14,8 +14,7 @@ process active {
   """
   set -euo pipefail
 
-  export PYTHONIOENCODING=utf8
-  json2fasta.py "$active_json" rnacentral_active.fasta
+  json2fasta --wrap 60 "$active_json" rnacentral_active.fasta
   head rnacentral_active.fasta > example.txt
   gzip rnacentral_active.fasta
   cp template.txt readme.txt
@@ -35,8 +34,7 @@ process inactive {
   """
   set -euo pipefail
 
-  export PYTHONIOENCODING=utf8
-  psql -v ON_ERROR_STOP=1 -f "$query" "\$PGDATABASE" | json2fasta.py - - | gzip > rnacentral_inactive.fasta.gz
+  psql -v ON_ERROR_STOP=1 -f "$query" "\$PGDATABASE" | json2fasta --wrap 60 - - | gzip > rnacentral_inactive.fasta.gz
   """
 }
 
@@ -51,9 +49,8 @@ process species_specific {
   """
   set -euo pipefail
 
-  export PYTHONIOENCODING=utf8
   psql -q -v ON_ERROR_STOP=1 -f "$query" "\$PGDATABASE" > raw.json
-  json2fasta.py raw.json rnacentral_species_specific_ids.fasta
+  json2fasta --wrap 60 raw.json rnacentral_species_specific_ids.fasta
   """
 }
 
@@ -101,8 +98,9 @@ process database_specific {
 
   script:
   """
-  export PYTHONIOENCODING=utf8
-  json2fasta.py raw.json ${db.toLowerCase().replaceAll(' ', '_').replace('/', '_')}.fasta
+  # json2fasta creates the file even for an empty dump (a database with no
+  # active sequences), so gzip always has something to compress.
+  json2fasta --wrap 60 raw.json ${db.toLowerCase().replaceAll(' ', '_').replace('/', '_')}.fasta
   gzip ${db.toLowerCase().replaceAll(' ', '_').replace('/', '_')}.fasta
   """
 }
