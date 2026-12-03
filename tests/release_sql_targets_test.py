@@ -126,6 +126,15 @@ def test_secondary_structure_post_load_is_selected():
     assert "001__secondary-structure.sql" in {s.name for s in REACHABLE}
 
 
+def test_secondary_structure_post_load_needs_no_unique_index():
+    """Production's rnc_secondary_structure has no unique index, so its ON CONFLICT
+    failed the release-29 post-load the first time the script was selected."""
+    sql = (
+        ROOT / "files/import-data/post-release/001__secondary-structure.sql"
+    ).read_text()
+    assert "ON CONFLICT" not in sql.upper()
+
+
 def test_assembly_cleanup_runs_and_keeps_selected_genomes():
     """Genome mapping maps only into selected genomes and runs after this
     script, so deleting a selected genome with no regions yet would stop it ever
