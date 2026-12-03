@@ -15,30 +15,37 @@ process find_dbs {
   """
 }
 
-process dump_database {
-  tag { db }
-  maxForks params.export.ftp.sequences.by_database.max_forks
-
+// One pass over the active sequences, fanned out into one JSON-lines file per
+// expert database that has any (<dbid>.json, from xref.dbid). Replaces one
+// unindexed `ILIKE '%<name>%'` scan of rnc_rna_precomputed per database.
+process dump_databases {
   input:
-  tuple val(db), val(full_descr), path(query)
+  path(query)
 
   output:
-  tuple val(db), path('raw.json')
+  path('dumps/*.json')
 
   script:
   """
-  psql -v ON_ERROR_STOP=1 -f "$query" -v db='%${full_descr}%' "\$PGDATABASE" > raw.json
+  set -euo pipefail
+  psql -v ON_ERROR_STOP=1 -f "$query" "\$PGDATABASE" | split-by-database.py dumps
   """
 }
 
-// One dump per database, shared by the FTP by-database FASTA and the sequence
-// search export, so the (unindexed ilike) query runs once per database.
+// The per-database dumps, shared by the FTP by-database FASTA and the sequence
+// search export: one (display name, raw.json) per database with active sequences.
 workflow database_sequences {
   main:
-    channel.fromPath('files/ftp-export/sequences/databases.sql') | find_dbs \
+    channel.fromPath('files/ftp-export/sequences/databases.sql') \
+    | find_dbs \
     | splitCsv \
-    | combine(channel.fromPath('files/ftp-export/sequences/database-specific.sql')) \
-    | dump_database
+    | set { names }
+
+    channel.fromPath('files/ftp-export/sequences/database-specific.sql') | dump_databases
   emit:
-    dump_database.out
+    dump_databases.out
+      .flatten()
+      .map { f -> [f.baseName, f] }
+      .join(names)
+      .map { _dbid, f, name -> [name, f] }
 }
