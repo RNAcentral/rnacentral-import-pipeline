@@ -83,7 +83,7 @@ workflow parse_databases {
       five_s_rrnadb(),
       ena(),
       ena_coding(),
-      ensembl(),
+      ensembl(context),
       ensembl_mrna(),
       evlncrnas(),
       expressionatlas(),

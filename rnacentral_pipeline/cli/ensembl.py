@@ -19,6 +19,7 @@ from pathlib import Path
 
 import click
 import psycopg2
+from sqlitedict import SqliteDict
 
 from rnacentral_pipeline.databases import manifest
 from rnacentral_pipeline.databases.ensembl import (
@@ -166,6 +167,12 @@ def delta_diff(manifest_csv, scanned_txt, deletions_csv, db_url=None, databases=
     default=None,
     type=click.Path(file_okay=True, dir_okay=False, readable=True),
 )
+@click.option(
+    "--taxonomy",
+    default=None,
+    type=click.Path(exists=True, dir_okay=False),
+    help="NCBI taxonomy context, to replace merged taxids",
+)
 @click.argument("embl_file", type=click.File("r"))
 @click.argument("gff_file", type=click.Path())
 @click.argument(
@@ -186,6 +193,7 @@ def parse_data(
     assembly_id=None,
     source=None,
     signature="",
+    taxonomy=None,
 ):
     """
     This will parse EMBL files from Ensembl to produce the expected CSV files.
@@ -193,8 +201,14 @@ def parse_data(
     gff_file = Path(gff_file)
     if family_file:
         family_file = Path(family_file)
+    if taxonomy:
+        taxonomy = SqliteDict(filename=taxonomy, flag="r")
     entries = parser.parse(
-        embl_file, gff_file, family_file=family_file, assembly_id=assembly_id
+        embl_file,
+        gff_file,
+        family_file=family_file,
+        assembly_id=assembly_id,
+        taxonomy=taxonomy,
     )
     rows = []
 

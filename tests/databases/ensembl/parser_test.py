@@ -14,6 +14,7 @@ limitations under the License.
 """
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import attr
 import pytest
@@ -573,3 +574,32 @@ def can_build_reasonable_descriptions_when_locus_is_rfam(cow_8):
         entry_for("ENSBTAT00000060095.2").description
         == "Bos taurus (cattle) snoRNA Small nucleolar RNA SNORA8 (ENSBTAG00000043103)"
     )
+
+
+def test_a_merged_taxid_becomes_the_one_ncbi_replaced_it_with():
+    # Release 29: oyster and Muscovy duck EMBL files carry taxids NCBI has merged
+    taxonomy = {"511145": SimpleNamespace(replaced_by=83333)}
+    with open("data/ensembl/ecoli-sokC.embl", "r") as raw:
+        entries = list(
+            parse(
+                raw,
+                Path("data/ensembl/ecoli-sokC.gff3"),
+                family_file=Path("data/rfam/families.tsv"),
+                taxonomy=taxonomy,
+            )
+        )
+    assert [e.ncbi_tax_id for e in entries] == [83333]
+
+
+def test_a_current_taxid_is_kept():
+    taxonomy = {"511145": SimpleNamespace(replaced_by=None)}
+    with open("data/ensembl/ecoli-sokC.embl", "r") as raw:
+        entries = list(
+            parse(
+                raw,
+                Path("data/ensembl/ecoli-sokC.gff3"),
+                family_file=Path("data/rfam/families.tsv"),
+                taxonomy=taxonomy,
+            )
+        )
+    assert [e.ncbi_tax_id for e in entries] == [511145]

@@ -69,8 +69,21 @@ def tair_entries(entry: Entry) -> ty.Iterable[Entry]:
         yield as_tair_entry(entry)
 
 
+def current_taxid(entry: Entry, taxonomy) -> Entry:
+    # Some EMBL files still carry a taxid NCBI has merged into another
+    info = taxonomy.get(str(entry.ncbi_tax_id))
+    if info is not None and info.replaced_by:
+        return attr.evolve(entry, ncbi_tax_id=info.replaced_by)
+    return entry
+
+
 def parse(
-    raw: ty.IO, gff_file: Path, family_file=None, excluded_file=None, assembly_id=None
+    raw: ty.IO,
+    gff_file: Path,
+    family_file=None,
+    excluded_file=None,
+    assembly_id=None,
+    taxonomy=None,
 ) -> ty.Iterable[Entry]:
     accession = gff.get_assembly_accession(gff_file)
     # dir="." because singularity --contain gives us a tiny in-memory /tmp
@@ -90,6 +103,8 @@ def parse(
             )
             for entry in entries:
                 entry = correct_protist_rna_type(entry)
+                if taxonomy is not None:
+                    entry = current_taxid(entry, taxonomy)
                 entry = attr.evolve(
                     entry,
                     url=URL.format(accession=accession, transcript=entry.primary_id),

@@ -130,7 +130,7 @@ process parse_data {
   maxRetries 3
 
   input:
-  tuple val(species), val(assembly_id), val(source), val(signature), path(embl), path(gff), path(rfam)
+  tuple val(species), val(assembly_id), val(source), val(signature), path(embl), path(gff), path(rfam), path(taxonomy)
 
   output:
   path('*.{csv,parquet}'), emit: data
@@ -138,11 +138,12 @@ process parse_data {
 
   script:
   """
-  rnac ensembl parse --assembly-id '${assembly_id}' --source '${source}' --signature '${signature}' --family-file $rfam $embl $gff .
+  rnac ensembl parse --assembly-id '${assembly_id}' --source '${source}' --signature '${signature}' --family-file $rfam --taxonomy $taxonomy $embl $gff .
   """
 }
 
 workflow ensembl {
+  take: context
   main:
     channel.fromPath('files/import-data/rfam/families.sql') | fetch_metadata | set { families }
 
@@ -160,6 +161,7 @@ workflow ensembl {
     | splitCsv \
     | fetch_species_data \
     | combine(families) \
+    | combine(context) \
     | parse_data
 
     parse_data.out.accessions | collect | ifEmpty([]) | set { accessions }
