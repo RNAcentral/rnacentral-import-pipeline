@@ -1,9 +1,7 @@
+-- dbid -> display name, to name the per-dbid dumps of database-specific.sql.
 COPY (
 select
-  display_name,
-  full_descr
+  id,
+  display_name
 from rnc_database
-where
-  alive = 'Y'
-  and num_sequences > 0
 ) TO STDOUT CSV

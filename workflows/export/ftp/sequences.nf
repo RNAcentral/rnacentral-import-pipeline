@@ -1,4 +1,5 @@
 process active {
+  cpus 4
   publishDir "${params.export.ftp.publish}/sequences/", mode: 'copy'
 
   input:
@@ -14,15 +15,15 @@ process active {
   """
   set -euo pipefail
 
-  export PYTHONIOENCODING=utf8
-  json2fasta.py "$active_json" rnacentral_active.fasta
+  json2fasta --wrap 60 "$active_json" rnacentral_active.fasta
   head rnacentral_active.fasta > example.txt
-  gzip rnacentral_active.fasta
+  bgzip -@ ${task.cpus} rnacentral_active.fasta
   cp template.txt readme.txt
   """
 }
 
 process inactive {
+  cpus 4
   publishDir "${params.export.ftp.publish}/sequences/", mode: 'copy'
 
   input:
@@ -35,8 +36,7 @@ process inactive {
   """
   set -euo pipefail
 
-  export PYTHONIOENCODING=utf8
-  psql -v ON_ERROR_STOP=1 -f "$query" "\$PGDATABASE" | json2fasta.py - - | gzip > rnacentral_inactive.fasta.gz
+  psql -v ON_ERROR_STOP=1 -f "$query" "\$PGDATABASE" | json2fasta --wrap 60 - - | bgzip -@ ${task.cpus} > rnacentral_inactive.fasta.gz
   """
 }
 
@@ -51,9 +51,8 @@ process species_specific {
   """
   set -euo pipefail
 
-  export PYTHONIOENCODING=utf8
   psql -q -v ON_ERROR_STOP=1 -f "$query" "\$PGDATABASE" > raw.json
-  json2fasta.py raw.json rnacentral_species_specific_ids.fasta
+  json2fasta --wrap 60 raw.json rnacentral_species_specific_ids.fasta
   """
 }
 
@@ -74,6 +73,7 @@ process create_ssi {
 }
 
 process compress_species_fasta {
+  cpus 4
   publishDir "${params.export.ftp.publish}/sequences/", mode: 'copy'
 
   input:
@@ -84,12 +84,13 @@ process compress_species_fasta {
 
   script:
   """
-  gzip < rnacentral_species_specific_ids.fasta > rnacentral_species_specific_ids.fasta.gz
+  bgzip -@ ${task.cpus} < rnacentral_species_specific_ids.fasta > rnacentral_species_specific_ids.fasta.gz
   """
 }
 
 
 process database_specific {
+  cpus 4
   tag { db }
   publishDir "${params.export.ftp.publish}/sequences/by-database", mode: 'copy'
 
@@ -101,9 +102,10 @@ process database_specific {
 
   script:
   """
-  export PYTHONIOENCODING=utf8
-  json2fasta.py raw.json ${db.toLowerCase().replaceAll(' ', '_').replace('/', '_')}.fasta
-  gzip ${db.toLowerCase().replaceAll(' ', '_').replace('/', '_')}.fasta
+  # json2fasta creates the file even for an empty dump (a database with no
+  # active sequences), so bgzip always has something to compress.
+  json2fasta --wrap 60 raw.json ${db.toLowerCase().replaceAll(' ', '_').replace('/', '_')}.fasta
+  bgzip -@ ${task.cpus} ${db.toLowerCase().replaceAll(' ', '_').replace('/', '_')}.fasta
   """
 }
 
