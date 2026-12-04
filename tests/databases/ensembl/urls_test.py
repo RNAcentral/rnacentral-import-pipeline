@@ -475,3 +475,28 @@ def test_the_ani_failed_list_holds_exact_accessions():
     failed = urls.failed_assemblies()
     assert failed
     assert all(re.fullmatch(r"GC[AF]_\d{9}\.\d+", a) for a in failed)
+
+
+def test_wheat_takes_the_iwgsc_reference_not_a_cultivar_or_spelt():
+    """
+    species.json files spelt and cultivars under Triticum_aestivum; only the IWGSC
+    reference carries wheat's Ensembl ncRNAs, and it had no ensembl_assembly row.
+    """
+    wheat = {
+        "GCA_900519105.1": assembly(
+            "chromosome", {"community_iwgsc": build("2018_04", "iwgsc")}
+        ),
+        "GCA_903994165.1": assembly(
+            "chromosome", {"community_wheat10plus": build("2017_04", "spelt")}
+        ),
+        "GCA_903993985.1": assembly(
+            "chromosome", {"community_wheat10plus": build("2021_06", "arina")}
+        ),
+        "GCA_951799155.1": assembly(
+            "chromosome", {"community_niab": build("2025_06", "alchemy")}
+        ),
+    }
+    got = select(
+        {"Triticum_aestivum": species(**wheat)}, legacy=urls.legacy_assemblies()
+    )
+    assert got["Triticum_aestivum"].embl_url == "B/iwgsc.embl.gz"
