@@ -248,6 +248,12 @@ def parse_data(
 @cli.command("parse-mrna")
 @click.option("--source", default=None, help="The geneset url, to list its accessions")
 @click.option("--signature", default="", help="The geneset's source signature")
+@click.option(
+    "--taxonomy",
+    default=None,
+    type=click.Path(exists=True, dir_okay=False),
+    help="NCBI taxonomy context, to replace merged taxids",
+)
 @click.argument("embl_file", type=click.File("r"))
 @click.argument("gff_file", type=click.Path())
 @click.argument(
@@ -256,7 +262,7 @@ def parse_data(
     type=click.Path(writable=True, dir_okay=True, file_okay=False),
 )
 @format_option
-def parse_mrna(embl_file, gff_file, output, source=None, signature=""):
+def parse_mrna(embl_file, gff_file, output, source=None, signature="", taxonomy=None):
     """
     Parse the protein coding mRNAs, and their UTRs, from an Ensembl EMBL file.
     """
@@ -268,7 +274,9 @@ def parse_mrna(embl_file, gff_file, output, source=None, signature=""):
             yield entry
 
     with entry_writer(Path(output)) as writer:
-        writer.write(track(mrna.parse(embl_file, Path(gff_file))))
+        if taxonomy:
+            taxonomy = SqliteDict(filename=taxonomy, flag="r")
+        writer.write(track(mrna.parse(embl_file, Path(gff_file), taxonomy=taxonomy)))
     # Not *.csv: the load stream would take it for a table.
     if source:
         with (Path(output) / "accessions.manifest").open("w", newline="") as handle:

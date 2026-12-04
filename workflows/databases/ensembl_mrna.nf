@@ -67,7 +67,7 @@ process parse_mrna {
   maxRetries 3
 
   input:
-  tuple val(species), val(_assembly_id), val(source), val(signature), path(embl), path(gff)
+  tuple val(species), val(_assembly_id), val(source), val(signature), path(embl), path(gff), path(taxonomy)
 
   output:
   path('*.{csv,parquet}'), emit: data
@@ -75,7 +75,7 @@ process parse_mrna {
 
   script:
   """
-  rnac ensembl parse-mrna --source '${source}' --signature '${signature}' $embl $gff .
+  rnac ensembl parse-mrna --source '${source}' --signature '${signature}' --taxonomy $taxonomy $embl $gff .
   """
 }
 
@@ -142,6 +142,7 @@ process mrna_homology {
 }
 
 workflow ensembl_mrna {
+  take: context
   main:
     find_mrna_urls() \
     | splitCsv \
@@ -158,6 +159,7 @@ workflow ensembl_mrna {
     | splitCsv \
     | map { species, taxid, embl_url, gff_url, assembly_id, _homology_url, signature -> [species, taxid, embl_url, gff_url, assembly_id, signature] } \
     | fetch_species_data \
+    | combine(context) \
     | parse_mrna
 
     parse_mrna.out.accessions | collect | ifEmpty([]) | set { accessions }

@@ -24,7 +24,7 @@ from Bio.SeqFeature import CompoundLocation, FeatureLocation, SeqFeature
 from rnacentral_pipeline.databases import data
 from rnacentral_pipeline.databases.ensembl import gff
 from rnacentral_pipeline.databases.ensembl import helpers as common
-from rnacentral_pipeline.databases.ensembl.parser import URL
+from rnacentral_pipeline.databases.ensembl.parser import URL, current_taxid
 from rnacentral_pipeline.databases.ensembl.vertebrates import helpers
 from rnacentral_pipeline.databases.helpers import embl
 
@@ -187,7 +187,7 @@ def transcript_entries(
         yield attr.evolve(utr, related_sequences=[back])
 
 
-def parse(raw: ty.IO, gff_file: Path) -> ty.Iterable[data.Entry]:
+def parse(raw: ty.IO, gff_file: Path, taxonomy=None) -> ty.Iterable[data.Entry]:
     gca = gff.get_assembly_accession(gff_file)
     wanted = protein_coding(gff_file)
     for record in SeqIO.parse(raw, "embl"):
@@ -207,6 +207,9 @@ def parse(raw: ty.IO, gff_file: Path) -> ty.Iterable[data.Entry]:
                     tags = found[1]
                     # The GFF3's own id, as the ncRNA parser uses: SPAC1002.05c.1's dots are not a version
                     gff_id = found[2] or helpers.primary_id(mrna)
-                    yield from transcript_entries(
+                    for entry in transcript_entries(
                         record, mrna_gene, mrna, feature, tags, gca, gff_id
-                    )
+                    ):
+                        if taxonomy is not None:
+                            entry = current_taxid(entry, taxonomy)
+                        yield entry

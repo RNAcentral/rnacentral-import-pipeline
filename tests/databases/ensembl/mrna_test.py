@@ -14,6 +14,7 @@ limitations under the License.
 """
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -227,3 +228,11 @@ def test_ids_whose_dot_is_not_a_version_are_kept_whole():
         entry = found[f"GCA_000002765.3:PF3D7_0206900.2{suffix}"]
         assert entry.primary_id == "PF3D7_0206900.2"
         assert entry.url.endswith("transcript:PF3D7_0206900.2")
+
+
+def test_a_merged_taxid_becomes_the_one_ncbi_replaced_it_with():
+    # Release 29: oyster and Muscovy duck EMBL files carry taxids NCBI has merged
+    taxonomy = {"9606": SimpleNamespace(replaced_by=63221)}
+    with open("test-data/ensembl/Homo_sapiens.GRCh38.mrna.embl", "r") as raw:
+        found = {e.ncbi_tax_id for e in mrna.parse(raw, GFF, taxonomy=taxonomy)}
+    assert found == {63221}
