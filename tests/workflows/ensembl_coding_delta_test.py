@@ -36,7 +36,9 @@ def test_the_delta_files_reach_the_loader():
 # fetch_species_data grew to six fields on dev and parse_mrna still took three.
 def test_parse_mrna_takes_what_fetch_species_data_emits():
     emitted = tuple_arity(ENSEMBL, "fetch_species_data", "output")
-    assert tuple_arity(CODING, "parse_mrna", "input") == emitted
+    # Plus the taxonomy context combined on before the parse
+    assert "| combine(context) \\\n    | parse_mrna" in CODING
+    assert tuple_arity(CODING, "parse_mrna", "input") == emitted + 1
 
 
 # Column 4 is the assembly id; a species with no homology file would wget an empty url.
