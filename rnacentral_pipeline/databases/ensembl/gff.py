@@ -13,6 +13,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+import itertools as it
 import tempfile
 import typing as ty
 from pathlib import Path
@@ -94,7 +95,13 @@ def load_coordinates(path: Path, assembly_id: ty.Optional[str] = None) -> Sqlite
     # dir="." because singularity --contain gives us a tiny in-memory /tmp
     with tempfile.NamedTemporaryFile(dir=".") as tmp:
         db = gffutils.create_db(str(path), tmp.name)
-        for ncrna_gene in db.features_of_type("ncRNA_gene"):
+        # Maize B73 v5 types its ncRNAs as plain genes with a misc_non_coding biotype
+        misc = (
+            g
+            for g in db.features_of_type("gene")
+            if g.attributes.get("biotype") == ["misc_non_coding"]
+        )
+        for ncrna_gene in it.chain(db.features_of_type("ncRNA_gene"), misc):
             transcripts = [
                 t
                 for t in db.children(ncrna_gene)
