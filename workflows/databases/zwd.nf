@@ -1,6 +1,22 @@
-process zwd {
+process fetch {
+  queue 'datamover'
+  container ''
+
+  output:
+  path('zwd.json')
+
+  when: params.databases.zwd?.run
+
+  script:
+  """
+  cp ${params.databases.zwd.remote} zwd.json
+  """
+}
+
+process parse {
   input:
   path(context)
+  path(data)
 
   output:
   path('*.{csv,parquet}')
@@ -9,7 +25,13 @@ process zwd {
 
   script:
   """
-  wget -O zwd.json $params.databases.zwd.remote
-  rnac zwd parse $context zwd.json .
+  rnac zwd parse $context $data .
   """
+}
+
+workflow zwd {
+  take: context
+  main:
+    parse(context, fetch()) | set { data }
+  emit: data
 }
