@@ -18,7 +18,7 @@ from unittest.mock import patch
 
 from rnacentral_pipeline.databases.expressionatlas import parser
 
-LOOKUP_HEADER = "urs_taxid,taxid,gene,external_id,gene_synonym,optional_id,description,seq_version,rna_type,seq\n"
+LOOKUP_HEADER = "urs_taxid,taxid,ea_taxid,gene,external_id,gene_synonym,optional_id,description,seq_version,rna_type,seq\n"
 
 PHYLOGENY = {
     "scientificName": "Homo sapiens",
@@ -35,8 +35,8 @@ def test_skips_lookup_rows_with_no_gene(tmp_path):
     lookup = tmp_path / "lookup.csv"
     lookup.write_text(
         LOOKUP_HEADER
-        + "URS0000000001_9606,9606,ENSG1,,,,a gene,1,SO:0000655,ACGU\n"
-        + "URS0000000001_9606,9606,,,SYN1,,a gene,1,SO:0000655,ACGU\n"
+        + "URS0000000001_9606,9606,9606,ENSG1,,,,a gene,1,SO:0000655,ACGU\n"
+        + "URS0000000001_9606,9606,9606,,,SYN1,,a gene,1,SO:0000655,ACGU\n"
     )
     hits = tmp_path / "hits.ndjson"
     hits.write_text(
@@ -51,3 +51,26 @@ def test_skips_lookup_rows_with_no_gene(tmp_path):
 
     assert [e.primary_id for e in entries] == ["EXPRESSIONATLAS:ENSG1"]
     assert entries[0].note_data == {"experiments": ["E-1"]}
+
+
+def test_one_entry_when_lookup_row_serves_several_ea_taxids(tmp_path):
+    lookup = tmp_path / "lookup.csv"
+    lookup.write_text(
+        LOOKUP_HEADER
+        + "URS0000000001_39947,39947,4530,OS1,,,,a gene,1,SO:0000655,ACGU\n"
+        + "URS0000000001_39947,39947,39947,OS1,,,,a gene,1,SO:0000655,ACGU\n"
+    )
+    hits = tmp_path / "hits.ndjson"
+    hits.write_text(
+        json.dumps({"urs_taxid": "URS0000000001_39947", "experiment": "E-1"}) + "\n"
+    )
+
+    with patch(
+        "rnacentral_pipeline.databases.helpers.phylogeny.phylogeny",
+        return_value=PHYLOGENY,
+    ):
+        entries = list(parser.parse(hits, lookup))
+
+    assert [(e.primary_id, e.ncbi_tax_id) for e in entries] == [
+        ("EXPRESSIONATLAS:OS1", 39947)
+    ]

@@ -88,9 +88,9 @@ def parse_differential(analytics, sdrf_path, lookup):
 
     lookup_data = (
         pl.scan_csv(lookup)
-        .unique(["urs_taxid", "gene"])
-        .select(["urs_taxid", "taxid", "gene"])
-        .join(taxids.lazy(), on="taxid")
+        .unique(["urs_taxid", "ea_taxid", "gene"])
+        .select(["urs_taxid", "ea_taxid", "gene"])
+        .join(taxids.lazy(), left_on="ea_taxid", right_on="taxid")
     )
     output_data = (
         lookup_data.join(analytics_data.lazy(), left_on="gene", right_on="GeneID")
@@ -153,9 +153,9 @@ def parse_baseline(tpms, sdrf_path, lookup):
 
     lookup_data = (
         pl.scan_csv(lookup)
-        .unique(["urs_taxid", "gene"])
-        .select(["urs_taxid", "taxid", "gene"])
-        .join(taxids.lazy(), on="taxid")
+        .unique(["urs_taxid", "ea_taxid", "gene"])
+        .select(["urs_taxid", "ea_taxid", "gene"])
+        .join(taxids.lazy(), left_on="ea_taxid", right_on="taxid")
     )
     output_data = (
         lookup_data.join(tpms_data.lazy(), left_on="gene", right_on="GeneID")
@@ -181,7 +181,13 @@ def parse(handle, lookup):
 
     ## The lookup keeps accessions matched only on synonyms, whose gene is
     ## null; the hits were joined on gene so only those rows can be entries
-    lookup_data = pl.scan_csv(lookup).filter(pl.col("gene").is_not_null())
+    ## A row repeats once per EA taxid it answers to, so drop that before joining
+    lookup_data = (
+        pl.scan_csv(lookup)
+        .filter(pl.col("gene").is_not_null())
+        .drop("ea_taxid")
+        .unique()
+    )
     ## Join against lookup to get the rest of the required information
     hits = grouped_data.join(lookup_data, on="urs_taxid", how="inner").collect(
         streaming=True
