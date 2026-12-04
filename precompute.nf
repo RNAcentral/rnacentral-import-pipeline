@@ -13,6 +13,7 @@ include { query as basic_query} from './workflows/precompute/utils'
 include { query as orf_query} from './workflows/precompute/utils'
 include { query as stopfree_query} from './workflows/precompute/utils'
 include { query as tcode_query} from './workflows/precompute/utils'
+include { query as repeatmasker_query} from './workflows/precompute/utils'
 
 include { qc_precompute } from './workflows/utils/qc'
 
@@ -35,6 +36,7 @@ process build_metadata {
   path(orf)
   path(stopfree)
   path(tcode)
+  path(repeatmasker)
 
   output:
   path("metadata_out/manifest.csv"), emit: manifest
@@ -232,6 +234,7 @@ workflow precompute {
     channel.fromPath('files/precompute/queries/orfs.sql') | set { orf_sql }
     channel.fromPath('files/precompute/queries/stopfree.sql') | set { stopfree_sql }
     channel.fromPath('files/precompute/queries/tcode.sql') | set { tcode_sql }
+    channel.fromPath('files/precompute/queries/repeatmasker.sql') | set { repeatmasker_sql }
 
     channel.of(params.precompute.method) | build_urs_table | set { urs_counts }
     urs_counts | build_precompute_accessions | set { accessions_ready }
@@ -265,6 +268,7 @@ workflow precompute {
       orf_query(urs_counts, orf_sql),
       stopfree_query(urs_counts, stopfree_sql),
       tcode_query(urs_counts, tcode_sql),
+      repeatmasker_query(urs_counts, repeatmasker_sql),
     )
     // Reads the chunks emit's file objects directly rather than parsing
     // manifest.csv's paths - file() on a relative string in this workflow

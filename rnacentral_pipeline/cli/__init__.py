@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 """
-Copyright [2009-2018] EMBL-European Bioinformatics Institute
+Copyright [2009-2026] EMBL-European Bioinformatics Institute
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
 You may obtain a copy of the License at
@@ -67,6 +67,7 @@ from rnacentral_pipeline.cli import (
     refseq,
     regulondb,
     release,
+    repeatmasker,
     rfam,
     rgd,
     ribocentre,
@@ -162,6 +163,7 @@ cli.add_command(refseq.cli)
 cli.add_command(regulondb.cli)
 cli.add_command(release.cli)
 cli.add_command(rgd.cli)
+cli.add_command(repeatmasker.cli)
 cli.add_command(rfam.cli)
 cli.add_command(ribovision.cli)
 cli.add_command(ribocentre.cli)

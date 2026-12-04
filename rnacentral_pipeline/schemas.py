@@ -522,6 +522,35 @@ CPAT_ORFS = pa.schema(
 
 
 # ---------------------------------------------------------------------------
+# repeatmasker.data.RepeatmaskerWriter.results -> results.parquet (repeatmasker
+# workflow). Source: files/repeatmasker/repeatmasker.ctl. Loaded into
+# ``load_repeatmasker`` then merged into ``repeatmasker_results`` by
+# files/repeatmasker/results-post-load.sql.
+REPEATMASKER_RESULTS = pa.schema(
+    [
+        pa.field("urs_taxid", pa.string(), nullable=False),
+        pa.field("has_repeats", pa.bool_(), nullable=False),
+        pa.field("repeat_coverage", pa.float64(), nullable=False),
+        pa.field("repeat_count", pa.int32(), nullable=False),
+    ]
+)
+
+# repeatmasker.data.RepeatmaskerWriter.features -> features.parquet. Source:
+# files/repeatmasker/features.ctl. Loaded into ``load_repeatmasker_features``
+# then merged into ``rnc_sequence_features`` by
+# files/repeatmasker/features-post-load.sql (same shape as CPAT_ORFS).
+REPEATMASKER_FEATURES = pa.schema(
+    [
+        pa.field("urs", pa.string(), nullable=False),
+        pa.field("taxid", pa.int32(), nullable=False),
+        pa.field("start_index", pa.int32(), nullable=False),
+        pa.field("stop_index", pa.int32(), nullable=False),
+        pa.field("metadata", pa.string(), nullable=False),
+    ]
+)
+
+
+# ---------------------------------------------------------------------------
 # stopfree.scan.write_results -> stopfree-results.parquet (stopfree
 # workflow). Source: files/stopfree/stopfree.ctl. Loaded into ``load_stopfree``
 # then merged into ``stopfree_results`` via INSERT ON CONFLICT. All numeric
