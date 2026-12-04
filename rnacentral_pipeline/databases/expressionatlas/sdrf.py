@@ -5,6 +5,10 @@ from typing import List, Union
 
 import polars as pl
 
+from rnacentral_pipeline.databases.helpers import phylogeny as phy
+
+NCBI_TAXON = "http://purl.obolibrary.org/obo/NCBITaxon_"
+
 
 def parse_condensed_sdrf(path: Union[str, Path]) -> pl.DataFrame:
     """
@@ -42,36 +46,21 @@ def parse_condensed_sdrf(path: Union[str, Path]) -> pl.DataFrame:
     feat_value_data = []
     ontology_data = []
 
-    # Get the maximum number of columns
-    max_columns = max(len(line) for line in part_parsed)
-
-    # Parse according to the number of columns
-    if max_columns == 7:
-        for line in part_parsed:
-            exp_name_data.append(line[0])
-            assay_name_data.append(line[2])  # remember line[1] will be empty
-            feat_class_data.append(line[3])
-            feat_type_data.append(line[4])
-            feat_value_data.append(line[5])
-            if len(line) == 7:
-                ontology_data.append(line[6])
-            else:
-                ontology_data.append(None)
-    else:
-        logging.warning(
-            f"Unusual sdrf parsing with {max_columns} columns, not 7 for experiment {part_parsed[0][0]}"
-        )
-        for line in part_parsed:
-            exp_name_data.append(line[0])
-            assay_name_data.append(line[1])
-            feat_class_data.append(line[2])
-            feat_type_data.append(line[3])
-            feat_value_data.append(line[4])
-
-            if len(line) == 6:
-                ontology_data.append(line[5])
-            else:
-                ontology_data.append(None)
+    # Every file uses the 7-column layout; one with no ontology anywhere just peaks at 6
+    for line in part_parsed:
+        exp_name_data.append(line[0])
+        assay_name_data.append(line[2])  # remember line[1] will be empty
+        feat_class_data.append(line[3])
+        feat_type_data.append(line[4])
+        feat_value_data.append(line[5])
+        ontology = line[6] if len(line) == 7 else None
+        if ontology is None and line[4] == "organism":
+            # Some experiments name the organism without an NCBI taxon; without one they are skipped
+            try:
+                ontology = f"{NCBI_TAXON}{phy.taxid(line[5])}"
+            except (phy.UnknownTaxonId, phy.FailedTaxonId):
+                logging.warning("No taxid for organism %s in %s", line[5], line[0])
+        ontology_data.append(ontology)
 
     # Create the DataFrame with all series
     df = pl.DataFrame(
