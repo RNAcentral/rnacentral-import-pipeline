@@ -1,4 +1,8 @@
 process merge_and_split_all_publications {
+  memory { 8.GB * task.attempt }
+  errorStrategy 'retry'
+  maxRetries 2
+
   input:
   // Inputs may arrive as either CSV (legacy) or Parquet (writer_format=parquet),
   // depending on what the upstream parsers emitted; split-ids reads either.
