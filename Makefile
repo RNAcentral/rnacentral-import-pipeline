@@ -4,12 +4,13 @@ tag=$(pytag)-latest
 sif=$(tag).sif
 docker=$(image):$(tag)
 
+# A rebuild hard-links target/release to the file already in bin, which mv refuses
 rust:
 	cargo build --release
-	mv -f target/release/json2fasta bin
-	mv -f target/release/split-ena bin
-	mv -f target/release/search-export bin
-	mv -f target/release/ftp-export bin
+	rm -f bin/json2fasta && cp target/release/json2fasta bin
+	rm -f bin/split-ena && cp target/release/split-ena bin
+	rm -f bin/search-export && cp target/release/search-export bin
+	rm -f bin/ftp-export && cp target/release/ftp-export bin
 
 
 clean:
