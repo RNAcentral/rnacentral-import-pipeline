@@ -18,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import polars as pl
 import requests
 from Bio import SeqIO
 from bs4 import BeautifulSoup
@@ -242,7 +243,13 @@ def get_db_matches(match_frame_in: pd.DataFrame, db_dump: Path) -> pd.DataFrame:
         .dropna(subset="external_id")
     )
 
-    rnc_data = pd.read_csv(db_dump, names=["urs", "taxid", "external_id"], header=0)
+    # The dump covers every species; read only the ones EVLncRNAs names
+    rnc_data = (
+        pl.scan_csv(db_dump, schema_overrides={"external_id": pl.Utf8})
+        .filter(pl.col("taxid").is_in(match_frame["taxid"].unique().tolist()))
+        .collect(engine="streaming")
+        .to_pandas()
+    )
     rnc_data["external_id"] = rnc_data["external_id"].apply(lambda x: str(x).split("|"))
     rnc_data = (
         rnc_data.explode("external_id")
