@@ -105,3 +105,6 @@ singularity/*
 *.slurm
 tmp/*
 .serena
+
+# Holds the weekly notification address; copy weekly-update/run.sh.example
+weekly-update/run.sh
