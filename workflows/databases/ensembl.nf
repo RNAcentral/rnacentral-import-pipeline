@@ -67,10 +67,13 @@ process ensembl_delta_diff {
   input:
   path('accessions*.manifest')
   path(scanned)
+  path('listed-sources.csv')
+  path('skipped*.txt')
 
   output:
   path('manifest.csv'), emit: manifest
   path('deletions.csv'), emit: deletions
+  path('sources.csv'), emit: sources
 
   when: params.databases.ensembl?.run
 
@@ -79,7 +82,8 @@ process ensembl_delta_diff {
   # No manifest files at all when every geneset was unchanged; the diff still runs so
   # a geneset that has left the list is retired.
   cat accessions*.manifest > manifest.csv 2>/dev/null || : > manifest.csv
-  rnac ensembl delta-diff manifest.csv $scanned deletions.csv
+  cat skipped*.txt > all-skipped.txt 2>/dev/null || : > all-skipped.txt
+  rnac ensembl delta-diff --skipped all-skipped.txt --sources listed-sources.csv --sources-out sources.csv manifest.csv $scanned deletions.csv
   """
 }
 
@@ -94,7 +98,8 @@ process fetch_species_data {
   tuple val(species), val(taxid), val(embl_url), val(gff_url), val(assembly_id), val(signature)
 
   output:
-  tuple val(species), val(assembly_id), val(embl_url), val(signature), path("${species}.dat"), path("${species}.gff"), optional: true
+  tuple val(species), val(assembly_id), val(embl_url), val(signature), path("${species}.dat"), path("${species}.gff"), optional: true, emit: data
+  path('skipped.txt'), optional: true, emit: skipped
 
   script:
   def embl_path = embl_url.replace(params.databases.ensembl.ftp_url, params.databases.ensembl.nfs_path)
@@ -103,6 +108,7 @@ process fetch_species_data {
   # species.json lists genesets that were never published, some with no EMBL file.
   if [ ! -e '${embl_path}' ] || [ ! -e '${gff_path}' ]; then
     echo "Skipping ${species}: no genes.embl.gz or genes.gff3.gz at ${embl_path}" >&2
+    echo '${embl_url}' > skipped.txt
     exit 0
   fi
 
@@ -115,6 +121,7 @@ process fetch_species_data {
   if ! embl-is-complete ${species}.dat; then
     echo "Skipping ${species}: the EMBL file at ${embl_path} is truncated" >&2
     rm -f ${species}.dat
+    echo '${embl_url}' > skipped.txt
     exit 0
   fi
 
@@ -157,22 +164,23 @@ workflow ensembl {
     | collectFile(name: 'species.csv', newLine: true) \
     | ensembl_source_diff
 
-    ensembl_source_diff.out.to_fetch \
-    | splitCsv \
-    | fetch_species_data \
+    ensembl_source_diff.out.to_fetch | splitCsv | fetch_species_data
+
+    fetch_species_data.out.data \
     | combine(families) \
     | combine(context) \
     | parse_data
 
     parse_data.out.accessions | collect | ifEmpty([]) | set { accessions }
-    ensembl_delta_diff(accessions, ensembl_source_diff.out.scanned)
+    fetch_species_data.out.skipped | collect | ifEmpty([]) | set { skipped }
+    ensembl_delta_diff(accessions, ensembl_source_diff.out.scanned, ensembl_source_diff.out.sources, skipped)
 
     // manifest.csv, deletions.csv and sources.csv ride the generic wiring in import-data.nf.
     parse_data.out.data \
     | mix(
       ensembl_delta_diff.out.manifest,
       ensembl_delta_diff.out.deletions,
-      ensembl_source_diff.out.sources,
+      ensembl_delta_diff.out.sources,
     ) \
     | set { data }
 

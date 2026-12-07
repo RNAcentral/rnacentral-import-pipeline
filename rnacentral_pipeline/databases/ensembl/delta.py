@@ -94,6 +94,23 @@ def plan(
     return to_fetch, gone, sources
 
 
+def without_skipped(
+    scanned: ty.Sequence[str],
+    sources: ty.Iterable[ty.Tuple[str, str, str]],
+    skipped: ty.Collection[str],
+    stored: ty.Mapping[str, ty.Mapping[str, str]],
+) -> ty.Tuple[ty.List[str], ty.List[ty.Tuple[str, str, str]]]:
+    # An unread geneset loses no xrefs, and keeps its old signature so the next run refetches it
+    kept = []
+    for database, path, signature in sources:
+        if path in skipped:
+            signature = stored.get(database, {}).get(path)
+            if signature is None:
+                continue
+        kept.append((database, path, signature))
+    return [p for p in scanned if p not in skipped], kept
+
+
 def deletions(
     conn,
     manifest_csv: Path,

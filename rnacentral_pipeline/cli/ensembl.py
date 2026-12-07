@@ -138,10 +138,26 @@ def source_diff(
 @cli.command("delta-diff")
 @click.option("--db-url", envvar="PGDATABASE")
 @click.option("--database", "databases", multiple=True, default=delta.DATABASES)
+@click.option("--skipped", type=click.Path(exists=True), help="Genesets fetch skipped")
+@click.option(
+    "--sources", type=click.Path(exists=True), help="source-diff's sources.csv"
+)
+@click.option(
+    "--sources-out", type=click.File("w"), help="sources.csv without the skips"
+)
 @click.argument("manifest_csv", type=click.Path(exists=True))
 @click.argument("scanned_txt", type=click.Path(exists=True))
 @click.argument("deletions_csv", type=click.File("w"))
-def delta_diff(manifest_csv, scanned_txt, deletions_csv, db_url=None, databases=()):
+def delta_diff(
+    manifest_csv,
+    scanned_txt,
+    deletions_csv,
+    db_url=None,
+    databases=(),
+    skipped=None,
+    sources=None,
+    sources_out=None,
+):
     """
     Write the accessions a re-parsed geneset no longer yields.
 
@@ -152,6 +168,16 @@ def delta_diff(manifest_csv, scanned_txt, deletions_csv, db_url=None, databases=
     scanned = [line.strip() for line in open(scanned_txt) if line.strip()]
     conn = psycopg2.connect(db_url)
     try:
+        if sources:
+            skips = {line.strip() for line in open(skipped)} if skipped else set()
+            with open(sources, newline="") as handle:
+                rows = [tuple(row) for row in csv.reader(handle)]
+            stored = {
+                db: manifest.load_file_signatures(conn, db)
+                for db in {r[0] for r in rows}
+            }
+            scanned, rows = delta.without_skipped(scanned, rows, skips, stored)
+            csv.writer(sources_out, lineterminator="\n").writerows(rows)
         found = delta.deletions(conn, Path(manifest_csv), scanned, Path("."), databases)
     finally:
         conn.close()

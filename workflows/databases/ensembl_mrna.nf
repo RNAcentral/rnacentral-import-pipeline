@@ -46,17 +46,21 @@ process coding_delta_diff {
   input:
   path('accessions*.manifest')
   path(scanned)
+  path('listed-sources.csv')
+  path('skipped*.txt')
 
   output:
   path('manifest.csv'), emit: manifest
   path('deletions.csv'), emit: deletions
+  path('sources.csv'), emit: sources
 
   when: params.databases.ensembl_coding?.run
 
   script:
   """
   cat accessions*.manifest > manifest.csv 2>/dev/null || : > manifest.csv
-  rnac ensembl delta-diff --database ENSEMBL_CODING manifest.csv $scanned deletions.csv
+  cat skipped*.txt > all-skipped.txt 2>/dev/null || : > all-skipped.txt
+  rnac ensembl delta-diff --database ENSEMBL_CODING --skipped all-skipped.txt --sources listed-sources.csv --sources-out sources.csv manifest.csv $scanned deletions.csv
   """
 }
 
@@ -158,12 +162,15 @@ workflow ensembl_mrna {
     coding_source_diff.out.to_fetch \
     | splitCsv \
     | map { species, taxid, embl_url, gff_url, assembly_id, _homology_url, signature -> [species, taxid, embl_url, gff_url, assembly_id, signature] } \
-    | fetch_species_data \
+    | fetch_species_data
+
+    fetch_species_data.out.data \
     | combine(context) \
     | parse_mrna
 
     parse_mrna.out.accessions | collect | ifEmpty([]) | set { accessions }
-    coding_delta_diff(accessions, coding_source_diff.out.scanned)
+    fetch_species_data.out.skipped | collect | ifEmpty([]) | set { skipped }
+    coding_delta_diff(accessions, coding_source_diff.out.scanned, coding_source_diff.out.sources, skipped)
 
     selected \
     | filter { row -> row[5] } \
@@ -184,7 +191,7 @@ workflow ensembl_mrna {
       mrna_homology.out,
       coding_delta_diff.out.manifest,
       coding_delta_diff.out.deletions,
-      coding_source_diff.out.sources,
+      coding_delta_diff.out.sources,
     ) \
     | set { data }
 

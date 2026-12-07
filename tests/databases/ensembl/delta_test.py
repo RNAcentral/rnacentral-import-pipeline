@@ -268,3 +268,58 @@ def test_parse_mrna_lists_what_each_geneset_yields(tmp_path):
         ("ENSEMBL_CODING", "sig", "u/a/genes.embl.gz")
     }
     assert any(r[1].endswith(":five_prime_UTR") for r in rows)
+
+
+def test_a_skipped_geneset_is_not_scanned_and_keeps_its_old_signature():
+    # Release 29: cork oak and Amphimedon were skipped at fetch yet marked up to date
+    scanned = ["read", "skipped", "new-skipped"]
+    sources = [
+        ("ENSEMBL", "read", "s1"),
+        ("ENSEMBL", "skipped", "fresh"),
+        ("ENSEMBL", "new-skipped", "fresh"),
+    ]
+    stored = {"ENSEMBL": {"read": "s0", "skipped": "old"}}
+    scanned, sources = delta.without_skipped(
+        scanned, sources, {"skipped", "new-skipped"}, stored
+    )
+    assert scanned == ["read"]
+    assert sources == [("ENSEMBL", "read", "s1"), ("ENSEMBL", "skipped", "old")]
+
+
+def test_delta_diff_retires_nothing_from_a_geneset_fetch_skipped(tmp_path, monkeypatch):
+    class Conn:
+        def close(self):
+            pass
+
+    # delta-diff writes its working files into the current directory
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(ensembl_cli.psycopg2, "connect", lambda url: Conn())
+    monkeypatch.setattr(
+        manifest,
+        "dump_signatures",
+        stored_dump({"ENSEMBL": [("T1", "s", "u/a"), ("T2", "s", "u/skipped")]}),
+    )
+    monkeypatch.setattr(
+        ensembl_cli.manifest,
+        "load_file_signatures",
+        lambda conn, db: {"u/a": "old-a", "u/skipped": "old-s"},
+    )
+    write_manifest(tmp_path / "m.csv", [("ENSEMBL", "T1", "s", "u/a")])
+    (tmp_path / "scanned.txt").write_text("u/a\nu/skipped\n")
+    (tmp_path / "skipped.txt").write_text("u/skipped\n")
+    write_manifest(
+        tmp_path / "sources.csv",
+        [("ENSEMBL", "u/a", "new"), ("ENSEMBL", "u/skipped", "new")],
+    )
+    result = CliRunner().invoke(
+        ensembl_cli.cli,
+        ["delta-diff", "--db-url", "x", "--skipped", str(tmp_path / "skipped.txt")]
+        + ["--sources", str(tmp_path / "sources.csv")]
+        + ["--sources-out", str(tmp_path / "out.csv")]
+        + [str(tmp_path / n) for n in ("m.csv", "scanned.txt", "deletions.csv")],
+    )
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "deletions.csv").read_text() == ""
+    assert (
+        tmp_path / "out.csv"
+    ).read_text() == "ENSEMBL,u/a,new\nENSEMBL,u/skipped,old-s\n"
