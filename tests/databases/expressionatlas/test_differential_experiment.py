@@ -41,12 +41,12 @@ class TestParseDifferential(unittest.TestCase):
         # fetch_lookup process (workflows/databases/expressionatlas.nf) greps
         # those psql status lines out before parser.py ever sees the file.
         self.lookup_content = (
-            "urs_taxid,taxid,ea_taxid,gene\n"
-            "URS000123_9606,9606,9606,ENSG00000001\n"
-            "URS000124_9606,9606,9606,ENSG00000002\n"
-            "URS000125_9606,9606,9606,ENSG00000004\n"
-            "URS000126_10090,10090,10090,ENSG00000001\n"  # Different taxid, shouldn't match
-            "URS000127_9606,9606,9606,ENSG00000999\n"  # Gene not in analytics
+            "urs_taxid,taxid,ea_taxid,gene,gene_name\n"
+            "URS000123_9606,9606,9606,ENSG00000001,\n"
+            "URS000124_9606,9606,9606,ENSG00000002,\n"
+            "URS000125_9606,9606,9606,ENSG00000004,\n"
+            "URS000126_10090,10090,10090,ENSG00000001,\n"  # Different taxid, shouldn't match
+            "URS000127_9606,9606,9606,ENSG00000999,\n"  # Gene not in analytics
         )
 
     @patch("rnacentral_pipeline.databases.expressionatlas.sdrf.parse_condensed_sdrf")
@@ -72,7 +72,7 @@ class TestParseDifferential(unittest.TestCase):
             # Run the function
             result = parse_differential(analytics_path, sdrf_path, lookup_path)
             # Verify results
-            self.assertEqual(result.shape, (3, 2))  # 2 rows, 2 columns
+            self.assertEqual(result.shape, (3, 4))
 
             # Check that the correct genes were selected
             result_genes = result["urs_taxid"].to_list()
@@ -103,9 +103,9 @@ class TestParseDifferential(unittest.TestCase):
             analytics_path.write_text(self.analytics_content)
             lookup_path = Path(temp_dir) / "lookup.csv"
             lookup_path.write_text(
-                "urs_taxid,taxid,ea_taxid,gene\n"
-                "URS000200_39947,39947,4530,ENSG00000001\n"
-                "URS000200_39947,39947,39947,ENSG00000001\n"
+                "urs_taxid,taxid,ea_taxid,gene,gene_name\n"
+                "URS000200_39947,39947,4530,ENSG00000001,\n"
+                "URS000200_39947,39947,39947,ENSG00000001,\n"
             )
 
             result = parse_differential(
@@ -145,7 +145,7 @@ class TestParseDifferential(unittest.TestCase):
             result = parse_differential(analytics_path, sdrf_path, lookup_path)
 
             # Verify results - should have same shape as before
-            self.assertEqual(result.shape, (2, 2))
+            self.assertEqual(result.shape, (2, 4))
 
             # Verify the renamed column worked correctly
             result_genes = result["urs_taxid"].to_list()
@@ -183,7 +183,7 @@ class TestParseDifferential(unittest.TestCase):
             result = parse_differential(analytics_path, sdrf_path, lookup_path)
 
             # Verify results - should be empty
-            self.assertEqual(result.shape, (0, 2))
+            self.assertEqual(result.shape, (0, 4))
 
     @patch("rnacentral_pipeline.databases.expressionatlas.sdrf.parse_condensed_sdrf")
     def test_parse_differential_no_matching_taxids(self, mock_parse_sdrf):
@@ -221,7 +221,7 @@ class TestParseDifferential(unittest.TestCase):
             result = parse_differential(analytics_path, sdrf_path, lookup_path)
 
             # Verify results - should have one match for the 10090 taxid
-            self.assertEqual(result.shape, (1, 2))
+            self.assertEqual(result.shape, (1, 4))
             self.assertEqual(result["urs_taxid"].to_list(), ["URS000126_10090"])
 
     @patch("rnacentral_pipeline.databases.expressionatlas.sdrf.parse_condensed_sdrf")
@@ -309,7 +309,7 @@ class TestParseDifferential(unittest.TestCase):
             result = parse_differential(analytics_path, sdrf_path, lookup_path)
 
             # Verify results - should be empty after filtering
-            self.assertEqual(result.shape, (0, 2))
+            self.assertEqual(result.shape, (0, 4))
 
 
 if __name__ == "__main__":

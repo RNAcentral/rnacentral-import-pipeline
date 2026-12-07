@@ -18,7 +18,7 @@ from unittest.mock import patch
 
 from rnacentral_pipeline.databases.expressionatlas import parser
 
-LOOKUP_HEADER = "urs_taxid,taxid,ea_taxid,gene,external_id,gene_synonym,optional_id,description,seq_version,rna_type,seq\n"
+LOOKUP_HEADER = "urs_taxid,taxid,ea_taxid,gene,gene_name,external_id,gene_synonym,optional_id,description,seq_version,rna_type,seq\n"
 
 PHYLOGENY = {
     "scientificName": "Homo sapiens",
@@ -35,12 +35,20 @@ def test_skips_lookup_rows_with_no_gene(tmp_path):
     lookup = tmp_path / "lookup.csv"
     lookup.write_text(
         LOOKUP_HEADER
-        + "URS0000000001_9606,9606,9606,ENSG1,,,,a gene,1,SO:0000655,ACGU\n"
-        + "URS0000000001_9606,9606,9606,,,SYN1,,a gene,1,SO:0000655,ACGU\n"
+        + "URS0000000001_9606,9606,9606,ENSG1,,,,,a gene,1,SO:0000655,ACGU\n"
+        + "URS0000000001_9606,9606,9606,,,,SYN1,,a gene,1,SO:0000655,ACGU\n"
     )
     hits = tmp_path / "hits.ndjson"
     hits.write_text(
-        json.dumps({"urs_taxid": "URS0000000001_9606", "experiment": "E-1"}) + "\n"
+        json.dumps(
+            {
+                "urs_taxid": "URS0000000001_9606",
+                "experiment": "E-1",
+                "key": "ENSG1",
+                "gene": "ENSG1",
+            }
+        )
+        + "\n"
     )
 
     with patch(
@@ -57,12 +65,20 @@ def test_one_entry_when_lookup_row_serves_several_ea_taxids(tmp_path):
     lookup = tmp_path / "lookup.csv"
     lookup.write_text(
         LOOKUP_HEADER
-        + "URS0000000001_39947,39947,4530,OS1,,,,a gene,1,SO:0000655,ACGU\n"
-        + "URS0000000001_39947,39947,39947,OS1,,,,a gene,1,SO:0000655,ACGU\n"
+        + "URS0000000001_39947,39947,4530,OS1,,,,,a gene,1,SO:0000655,ACGU\n"
+        + "URS0000000001_39947,39947,39947,OS1,,,,,a gene,1,SO:0000655,ACGU\n"
     )
     hits = tmp_path / "hits.ndjson"
     hits.write_text(
-        json.dumps({"urs_taxid": "URS0000000001_39947", "experiment": "E-1"}) + "\n"
+        json.dumps(
+            {
+                "urs_taxid": "URS0000000001_39947",
+                "experiment": "E-1",
+                "key": "OS1",
+                "gene": "OS1",
+            }
+        )
+        + "\n"
     )
 
     with patch(

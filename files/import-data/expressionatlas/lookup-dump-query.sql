@@ -30,8 +30,13 @@ COPY(
     -- PomBase ids contain dots (SPATRNAALA.01), so only strip Ensembl versions
     CASE WHEN rnc_database.descr = 'WORMBASE' THEN external_id
       WHEN rnc_database.descr = 'POMBASE' THEN gene
+      -- TAIR keeps the AGI locus EA uses (AT5G61455) in locus_tag
+      WHEN rnc_database.descr = 'TAIR' THEN locus_tag
+      WHEN rnc_database.descr IN ('LNCIPEDIA', 'REFSEQ', 'HGNC', 'MGI', 'RGD') THEN NULL
       ELSE split_part(gene, '.', 1)
     END as gene,
+    -- These carry a symbol, matched against EA's Gene Name column instead
+    CASE WHEN rnc_database.descr IN ('LNCIPEDIA', 'REFSEQ', 'HGNC', 'MGI', 'RGD') THEN gene END as gene_name,
     external_id,
     gene_synonym ,
     optional_id,
@@ -59,7 +64,13 @@ COPY(
     'ENSEMBL_GENCODE',
     'FLYBASE',
     'WORMBASE',
-    'POMBASE'
+    'POMBASE',
+    'LNCIPEDIA',
+    'REFSEQ',
+    'HGNC',
+    'MGI',
+    'RGD',
+    'TAIR'
   )
   AND (
     gene <> ''
