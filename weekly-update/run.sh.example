@@ -29,8 +29,8 @@ make rust
 module load nextflow
 NF="nextflow"
 
-# Clean up previous run by nextflow
-$NF clean -f
+# Clean up previous run by nextflow; a fresh clone has none, and clean then exits 1
+[ ! -s .nextflow/history ] || $NF clean -f
 
 rm -f .nextflow.log
 
