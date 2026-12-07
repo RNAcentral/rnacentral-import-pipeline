@@ -27,7 +27,9 @@ COPY(
     xref.taxid as taxid,
     taxid_map.ea_taxid,
     -- EA names worm genes by WBGene, which WormBase keeps in external_id
+    -- PomBase ids contain dots (SPATRNAALA.01), so only strip Ensembl versions
     CASE WHEN rnc_database.descr = 'WORMBASE' THEN external_id
+      WHEN rnc_database.descr = 'POMBASE' THEN gene
       ELSE split_part(gene, '.', 1)
     END as gene,
     external_id,
@@ -56,7 +58,8 @@ COPY(
     'ENSEMBL_FUNGI',
     'ENSEMBL_GENCODE',
     'FLYBASE',
-    'WORMBASE'
+    'WORMBASE',
+    'POMBASE'
   )
   AND (
     gene <> ''
