@@ -115,10 +115,8 @@ process fetch_species_data {
   cp '${embl_path}' genes.embl.gz
   cp '${gff_path}' genes.gff3.gz
 
-  gzip -dc genes.embl.gz > ${species}.dat
-
-  # Some genesets are cut off on the Ensembl side; skip them rather than fail the whole run.
-  if ! embl-is-complete ${species}.dat; then
+  # Some genesets are cut off on the Ensembl side, some mid-gzip; skip them rather than fail the whole run.
+  if ! gzip -dc genes.embl.gz > ${species}.dat || ! embl-is-complete ${species}.dat; then
     echo "Skipping ${species}: the EMBL file at ${embl_path} is truncated" >&2
     rm -f ${species}.dat
     echo '${embl_url}' > skipped.txt
