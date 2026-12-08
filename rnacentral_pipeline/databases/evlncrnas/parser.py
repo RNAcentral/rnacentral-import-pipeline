@@ -187,43 +187,24 @@ def get_ensembl_accessions(
     ensembl_frame_in: pd.DataFrame,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     def pull_ensembl_data(e_id: str):
+        # Spliced transcript only; Ensembl refuses cdna for a gene, which then falls to name matching
         id_url = ensembl_rest_url / e_id
+        id_url.args["type"] = "cdna"
 
         try:
             data = requests.get(id_url.url, headers={"Content-Type": "text/x-fasta"})
         except requests.RequestException:
-            return (None, None, None, None, None, None)
+            return None
         if not data.ok:
-            return (None, None, None, None, None, None)
+            return None
         sequence_data = SeqIO.read(
             io.StringIO(data.text),
             "fasta",
         )
-        details = sequence_data.description.split(":")
-        assembly = details[1]
-        chromosome = details[2]
-        region_start = details[3]
-        region_stop = details[4]
-        strand = details[5]
-
-        sequence = str(sequence_data.seq).replace("U", "T")
-        return (sequence, assembly, chromosome, region_start, region_stop, strand)
+        return str(sequence_data.seq).replace("U", "T")
 
     ensembl_frame = ensembl_frame_in.copy()
-    ensembl_frame[
-        [
-            "sequence",
-            "assembly_id",
-            "chromosome",
-            "region_start",
-            "region_stop",
-            "chain",
-        ]
-    ] = ensembl_frame.apply(
-        lambda row: pull_ensembl_data(row["Ensembl"]),
-        axis="columns",
-        result_type="expand",
-    )
+    ensembl_frame["sequence"] = ensembl_frame["Ensembl"].apply(pull_ensembl_data)
     missing_frame = ensembl_frame[ensembl_frame["sequence"].isna()]
     return (ensembl_frame.dropna(subset="sequence"), missing_frame)
 

@@ -126,6 +126,29 @@ def test_get_ensembl_accessions_treats_request_failure_as_missing(monkeypatch):
     assert pd.isna(missing.iloc[0]["sequence"])
 
 
+# A genomic fetch of a gene id returned the whole gene with its introns as the RNA
+def test_get_ensembl_accessions_takes_spliced_transcripts_and_not_genes(monkeypatch):
+    def fake_get(url, **_kwargs):
+        response = requests.Response()
+        if "type=cdna" not in url:
+            response.status_code = 200
+            response._content = b">X.1 chromosome:GRCh38:1:1:9:1\nAAAintronCCC\n"
+        elif "ENSG" in url:
+            response.status_code = 400
+        else:
+            response.status_code = 200
+            response._content = b">ENST1.1\nAAACCC\n"
+        return response
+
+    monkeypatch.setattr(parser.requests, "get", fake_get)
+    frame = pd.DataFrame({"ID": ["EL1", "EL2"], "Ensembl": ["ENST1", "ENSG1"]})
+
+    found, missing = parser.get_ensembl_accessions(frame)
+
+    assert found[["ID", "sequence"]].values.tolist() == [["EL1", "AAACCC"]]
+    assert missing["ID"].tolist() == ["EL2"]
+
+
 # The lookup dump covers every species; loading all of it was killed at 16 GB in release 29
 def test_db_matches_only_load_the_species_evlncrnas_names(tmp_path):
     import tracemalloc
