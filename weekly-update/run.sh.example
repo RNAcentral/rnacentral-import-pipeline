@@ -11,9 +11,6 @@
 set -euo pipefail
 IFS=$'\n\t'
 
-# run.sh is untracked: copy this file to run.sh and set the address
-email=you@example.org
-
 export NXF_OPTS='-Dnxf.pool.type=sync -Dnxf.pool.maxThreads=10000'
 
 [ -d work/tmp ] || mkdir -p work/tmp
@@ -37,14 +34,9 @@ rm -f .nextflow.log
 ## Run new DB selection workflow - selects DBs based on file changes from remotes
 rm -f db_selection.config latest_md5s.csv && touch db_selection.config
 
-$NF -quiet run -profile prod,slurm select_databases.nf --import_selection_remotes=weekly-update/weekly_db_remotes
+$NF run -profile prod,slurm select_databases.nf --import_selection_remotes=weekly-update/weekly_db_remotes
 
-$NF -quiet run -N "$email" -with-report "$when-setup.html" -profile prod,slurm prepare-environment.nf
-$NF -quiet run -N "$email" -with-report "$when-import.html" -profile prod,slurm import-data.nf
-$NF -quiet run -N "$email" -with-report "$when-analyze.html" -profile prod,slurm analyze.nf
-$NF -quiet run -N "$email" -with-report "$when-precompute.html" -profile prod,slurm precompute.nf
-
-# Zip up reports and email them to me
-tar -cjf reports.tar.bz2 *.html
-rm *.html
-mail -a reports.tar.bz2 -s "Weekly workflow completion reports" "$email" < .nextflow.log
+$NF run -with-report "$when-setup.html" -profile prod,slurm prepare-environment.nf
+$NF run -with-report "$when-import.html" -profile prod,slurm import-data.nf
+$NF run -with-report "$when-analyze.html" -profile prod,slurm analyze.nf
+$NF run -with-report "$when-precompute.html" -profile prod,slurm precompute.nf
