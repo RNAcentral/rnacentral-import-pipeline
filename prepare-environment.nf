@@ -33,7 +33,7 @@ workflow prepare_environment {
 
 workflow {
   main:
-    channel.of("Starting...") | slack_message
+    channel.of(params.get("start_message", "Starting...")) | slack_message
     prepare_environment()
 
   onComplete:
