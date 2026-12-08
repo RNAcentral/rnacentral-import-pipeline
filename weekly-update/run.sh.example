@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
-#SBATCH -o weekly_run.out
-#SBATCH -e weekly_run.err
+#SBATCH -o out_weekly_run
+#SBATCH -e err_weekly_run
 #SBATCH --mem=20G
-#SBATCH -p long
-# Codon's maximum: the whole chain (import, analyze, precompute) runs in this one job
 #SBATCH --time=6-00:00:00
 #SBATCH -D /hps/nobackup/agb/rnacentral/weekly-run
 #SBATCH -J "Weekly import"
