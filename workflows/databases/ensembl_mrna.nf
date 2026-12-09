@@ -71,7 +71,7 @@ process parse_mrna {
   maxRetries 3
 
   input:
-  tuple val(species), val(_assembly_id), val(source), val(signature), path(embl), path(gff), path(taxonomy)
+  tuple val(species), val(assembly_id), val(source), val(signature), path(embl), path(gff), path(taxonomy)
 
   output:
   path('*.{csv,parquet}'), emit: data
@@ -79,7 +79,7 @@ process parse_mrna {
 
   script:
   """
-  rnac ensembl parse-mrna --source '${source}' --signature '${signature}' --taxonomy $taxonomy $embl $gff .
+  rnac ensembl parse-mrna --assembly-id '${assembly_id}' --source '${source}' --signature '${signature}' --taxonomy $taxonomy $embl $gff .
   """
 }
 

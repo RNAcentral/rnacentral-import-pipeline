@@ -280,6 +280,7 @@ def parse_data(
     type=click.Path(exists=True, dir_okay=False),
     help="NCBI taxonomy context, to replace merged taxids",
 )
+@click.option("--assembly-id", default=None, help="Use instead of the EMBL file's own")
 @click.argument("embl_file", type=click.File("r"))
 @click.argument("gff_file", type=click.Path())
 @click.argument(
@@ -288,7 +289,15 @@ def parse_data(
     type=click.Path(writable=True, dir_okay=True, file_okay=False),
 )
 @format_option
-def parse_mrna(embl_file, gff_file, output, source=None, signature="", taxonomy=None):
+def parse_mrna(
+    embl_file,
+    gff_file,
+    output,
+    source=None,
+    signature="",
+    taxonomy=None,
+    assembly_id=None,
+):
     """
     Parse the protein coding mRNAs, and their UTRs, from an Ensembl EMBL file.
     """
@@ -302,7 +311,10 @@ def parse_mrna(embl_file, gff_file, output, source=None, signature="", taxonomy=
     with entry_writer(Path(output)) as writer:
         if taxonomy:
             taxonomy = SqliteDict(filename=taxonomy, flag="r")
-        writer.write(track(mrna.parse(embl_file, Path(gff_file), taxonomy=taxonomy)))
+        entries = mrna.parse(
+            embl_file, Path(gff_file), taxonomy=taxonomy, assembly_id=assembly_id
+        )
+        writer.write(track(entries))
     # Not *.csv: the load stream would take it for a table.
     if source:
         with (Path(output) / "accessions.manifest").open("w", newline="") as handle:

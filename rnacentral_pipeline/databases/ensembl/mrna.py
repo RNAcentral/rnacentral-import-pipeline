@@ -187,7 +187,9 @@ def transcript_entries(
         yield attr.evolve(utr, related_sequences=[back])
 
 
-def parse(raw: ty.IO, gff_file: Path, taxonomy=None) -> ty.Iterable[data.Entry]:
+def parse(
+    raw: ty.IO, gff_file: Path, taxonomy=None, assembly_id=None
+) -> ty.Iterable[data.Entry]:
     gca = gff.get_assembly_accession(gff_file)
     wanted = protein_coding(gff_file)
     for record in SeqIO.parse(raw, "embl"):
@@ -212,4 +214,10 @@ def parse(raw: ty.IO, gff_file: Path, taxonomy=None) -> ty.Iterable[data.Entry]:
                     ):
                         if taxonomy is not None:
                             entry = current_taxid(entry, taxonomy)
+                        if assembly_id:
+                            regions = [
+                                attr.evolve(r, assembly_id=assembly_id)
+                                for r in entry.regions
+                            ]
+                            entry = attr.evolve(entry, regions=regions)
                         yield entry

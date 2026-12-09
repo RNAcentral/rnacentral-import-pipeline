@@ -230,6 +230,15 @@ def test_ids_whose_dot_is_not_a_version_are_kept_whole():
         assert entry.url.endswith("transcript:PF3D7_0206900.2")
 
 
+def test_regions_use_the_assembly_id_rnacentral_chose():
+    # The EMBL header says GCA_000002765, which no ensembl_assembly row has, so the load dropped them
+    gff = Path("test-data/ensembl/Plasmodium_falciparum_3D7.mrna.gff3")
+    with open("test-data/ensembl/Plasmodium_falciparum_3D7.mrna.embl", "r") as raw:
+        found = list(mrna.parse(raw, gff, assembly_id="GCA000002765v3"))
+    assert found
+    assert {r.assembly_id for e in found for r in e.regions} == {"GCA000002765v3"}
+
+
 def test_a_merged_taxid_becomes_the_one_ncbi_replaced_it_with():
     # Release 29: oyster and Muscovy duck EMBL files carry taxids NCBI has merged
     taxonomy = {"9606": SimpleNamespace(replaced_by=63221)}
