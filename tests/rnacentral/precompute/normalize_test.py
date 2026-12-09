@@ -74,6 +74,7 @@ def _metadata_row(id_: int = 1, **overrides) -> dict:
         "possible_orf": None,
         "possible_orf_stopfree": None,
         "possible_orf_tcode": None,
+        "from_repeat": None,
     }
     row.update(overrides)
     return row
@@ -117,6 +118,7 @@ def _joined_row(**overrides):
         "possible_orf": None,
         "possible_orf_stopfree": None,
         "possible_orf_tcode": None,
+        "from_repeat": None,
     }
     base.update(overrides)
     return base
@@ -194,6 +196,7 @@ def test_normalize_row_output_has_exactly_the_normalized_fields():
         "possible_orf",
         "possible_orf_stopfree",
         "possible_orf_tcode",
+        "from_repeat",
     }
 
 
