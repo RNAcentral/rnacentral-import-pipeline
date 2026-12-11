@@ -1,5 +1,5 @@
 -- Analyze QC. -v snapshot=1 emits the before-snapshot CSV; otherwise reports
--- sequences run per analysis. Vars: snapshot, run_start.
+-- sequences run per analysis. Vars: snapshot.
 SET statement_timeout = '180s';
 
 \if :{?snapshot}
@@ -12,7 +12,9 @@ SELECT 'cpat',     count(*) FROM cpat_results
 UNION ALL
 SELECT 'stopfree', count(*) FROM stopfree_results
 UNION ALL
-SELECT 'tcode',    count(*) FROM tcode_results;
+SELECT 'tcode',    count(*) FROM tcode_results
+UNION ALL
+SELECT 'started',  extract(epoch FROM now())::bigint;
 
 \else
 
@@ -22,20 +24,22 @@ SELECT 'tcode',    count(*) FROM tcode_results;
 -- After-report: tracked analyses via last_run, untracked via before/after diff.
 CREATE TEMP TABLE before_counts (analysis text, before_count bigint);
 \copy before_counts FROM 'analyze-before.csv' WITH (FORMAT csv)
+-- The snapshot is cached on -resume, so its time is the first attempt's start
+SELECT to_timestamp(before_count) AS analyze_start FROM before_counts WHERE analysis = 'started' \gset
 
 \echo
 WITH tracked AS (
   SELECT 'rfam scan' AS analysis, 1 AS ord,
-         count(*) FILTER (WHERE last_run >= NULLIF(:'run_start', '')::timestamptz) AS sequences_run,
+         count(*) FILTER (WHERE last_run >= :'analyze_start'::timestamptz) AS sequences_run,
          count(*) AS running_total
   FROM pipeline_tracking_qa_scan
   UNION ALL
   SELECT 'r2dt', 2,
-         count(*) FILTER (WHERE last_run >= NULLIF(:'run_start', '')::timestamptz), count(*)
+         count(*) FILTER (WHERE last_run >= :'analyze_start'::timestamptz), count(*)
   FROM pipeline_tracking_traveler
   UNION ALL
   SELECT 'genome mapping', 3,
-         count(*) FILTER (WHERE last_run >= NULLIF(:'run_start', '')::timestamptz), count(*)
+         count(*) FILTER (WHERE last_run >= :'analyze_start'::timestamptz), count(*)
   FROM pipeline_tracking_genome_mapping
 ),
 untracked AS (
@@ -51,7 +55,7 @@ untracked AS (
 )
 SELECT analysis, sequences_run, running_total,
        CASE
-         WHEN NULLIF(:'run_start', '') IS NOT NULL AND sequences_run <= 0
+         WHEN sequences_run <= 0
            THEN 'CHECK: nothing processed (step skipped/failed?)'
          ELSE 'ok'
        END AS status

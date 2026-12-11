@@ -147,7 +147,7 @@ workflow qc_import {
 // Analyze QC is two-phase: snapshot untracked result-table counts at analyze
 // start, diff at the end (tracked analyses use pipeline_tracking last_run).
 process qc_analyze_before {
-  cache false
+  // Cached so -resume keeps the first attempt's snapshot instead of retaking it
   errorStrategy 'ignore'
   containerOptions "--contain --workdir $baseDir/work/tmp --bind $baseDir"
   publishDir "${params.qc?.publish_dir ?: 'qc-reports'}", mode: 'copy', overwrite: true
@@ -181,7 +181,6 @@ process qc_analyze_after {
   path('analyze-qc-report.txt')
 
   script:
-  def run_start = workflow.start ?: ''
   def notify = params.get('notify', false)
   def fence = '```'
   def slack = notify ? """
@@ -198,7 +197,7 @@ process qc_analyze_after {
 
   {
     ${qc_header('analyze stage')}
-    psql -q -P pager=off -v run_start='${run_start}' -f ${query} "\$PGDATABASE" 2>&1
+    psql -q -P pager=off -f ${query} "\$PGDATABASE" 2>&1
   } | tee "\$report"
 
   ${slack}
