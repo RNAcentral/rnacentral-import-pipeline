@@ -36,7 +36,6 @@ pub enum SequenceFields {
     Organelle,
     ExpertDb,
     CommonName,
-    Function,
     Gene,
     GeneSynonym,
     #[strum(serialize = "rna_type")]
@@ -68,8 +67,6 @@ pub enum SequenceFields {
     HasInteractingRnas,
     HasConservedStructure,
     ConservedStructure,
-    OverlapsWith,
-    NoOverlapsWith,
     HasSecondaryStructure,
     SecondaryStructureModel,
     Disease,

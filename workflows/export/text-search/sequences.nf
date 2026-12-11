@@ -4,7 +4,6 @@ nextflow.enable.dsl=2
 
 include { query as base_query } from './utils'
 include { query as crs_query } from './utils'
-include { query as feeback_query } from './utils'
 include { query as go_query } from './utils'
 include { query as prot_query } from './utils'
 include { query as rnas_query } from './utils'
@@ -49,7 +48,6 @@ process build_metadata {
   input:
   path(base)
   path(crs)
-  path(feeback)
   path(go)
   path(prot)
   path(rnas)
@@ -69,7 +67,7 @@ process build_metadata {
 
   script:
   """
-  search-export sequences merge $base $crs $feeback $go $prot $rnas $precompute $qa $r2dt $rfam $orf $text $so_tree $litsumm $editing_events $go_flow_annotations merged.json
+  search-export sequences merge $base $crs $go $prot $rnas $precompute $qa $r2dt $rfam $orf $text $so_tree $litsumm $editing_events $go_flow_annotations merged.json
   """
 }
 
@@ -205,7 +203,6 @@ workflow sequences {
 
     channel.fromPath('files/search-export/parts/base.sql') | set { base_sql }
     channel.fromPath('files/search-export/parts/crs.sql') | set { crs_sql }
-    channel.fromPath('files/search-export/parts/feedback.sql') | set { feeback_sql }
     channel.fromPath('files/search-export/parts/go-annotations.sql') | set { go_sql }
     channel.fromPath('files/search-export/parts/interacting-proteins.sql') | set { prot_sql }
     channel.fromPath('files/search-export/parts/interacting-rnas.sql') | set { rnas_sql }
@@ -237,7 +234,6 @@ workflow sequences {
     build_metadata(
       base_query(search_count, base_sql),
       crs_query(search_count, crs_sql),
-      feeback_query(search_count, feeback_sql),
       go_query(search_count, go_sql),
       prot_query(search_count, prot_sql),
       rnas_query(search_count, rnas_sql),

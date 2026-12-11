@@ -7,7 +7,6 @@ COPY (
       'common_name', tax.common_name,
       'database', todo.database,
       'external_id', todo.external_id,
-      'function', todo.function,
       'gene_synonyms', todo.gene_synonym,
       'gene', todo.gene,
       'locus_tag', todo.locus_tag,

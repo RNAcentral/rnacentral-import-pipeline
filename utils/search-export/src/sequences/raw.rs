@@ -14,7 +14,6 @@ use crate::sequences::{
     basic::Basic,
     crs::Crs,
     editing_events::EditingEvent,
-    feedback::Feedback,
     go_annotation::GoAnnotation,
     go_flow_annotations::GoFlowLLMAnnotation,
     interacting_protein::InteractingProtein,
@@ -35,7 +34,6 @@ pub struct Raw {
     id: usize,
     base: Basic,
     crs: Vec<Crs>,
-    feedback: Vec<Feedback>,
     go_annotations: Vec<GoAnnotation>,
     interacting_proteins: Vec<InteractingProtein>,
     interacting_rnas: Vec<InteractingRna>,
@@ -62,10 +60,6 @@ impl Raw {
 
     pub fn crs(&self) -> &[Crs] {
         &self.crs
-    }
-
-    pub fn feedback(&self) -> &[Feedback] {
-        &self.feedback
     }
 
     pub fn urs(&self) -> Result<String, urs_taxid::Error> {

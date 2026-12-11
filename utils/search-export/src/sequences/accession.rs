@@ -16,7 +16,6 @@ pub struct RawAccession {
     common_name: Option<String>,
     database: String,
     external_id: String,
-    function: Option<String>,
     gene_synonyms: Option<String>,
     gene: Option<String>,
     locus_tag: Option<String>,
@@ -51,7 +50,6 @@ pub struct AccessionVec {
     species: HashSet<String>,
     organelles: HashSet<String>,
     tax_strings: HashSet<String>,
-    functions: HashSet<String>,
     genes: HashSet<String>,
     gene_synonyms: HashSet<String>,
     common_name: HashSet<String>,
@@ -102,7 +100,6 @@ pub struct ReferenceVec {
 //             species: HashSet::new(),
 //             organelles: HashSet::new(),
 //             tax_strings: HashSet::new(),
-//             functions: HashSet::new(),
 //             genes: HashSet::new(),
 //             gene_synonyms: HashSet::new(),
 //             common_name: HashSet::new(),
@@ -142,7 +139,6 @@ impl FromIterator<RawAccession> for AccessionVec {
         for i in iter {
             insert(&mut a.species, i.species);
             insert(&mut a.tax_strings, i.tax_string);
-            insert(&mut a.functions, i.function);
             insert(&mut a.organelles, i.organelle.map(|s| s.to_lowercase()));
             insert(&mut a.genes, i.gene);
             insert(&mut a.common_name, i.common_name.map(|s| s.to_lowercase()));

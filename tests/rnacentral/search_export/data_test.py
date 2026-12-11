@@ -231,6 +231,9 @@ def exported_field_names(spec):
         "rfam_clan",
         "pdbid_entityid",
         "secondary_structure_source",
+        "function",
+        "overlaps_with",
+        "no_overlaps_with",
     ],
 )
 def test_unused_fields_are_not_exported(name):

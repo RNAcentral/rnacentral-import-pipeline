@@ -20,7 +20,6 @@ pub mod utils;
 pub enum Groupable {
     Base,
     Crs,
-    Feedback,
     GoAnnotations,
     InteractingProteins,
     InteractingRnas,
@@ -102,9 +101,6 @@ enum SequenceCommand {
 
         #[structopt(parse(from_os_str))]
         crs: PathBuf,
-
-        #[structopt(parse(from_os_str))]
-        feedback: PathBuf,
 
         #[structopt(parse(from_os_str))]
         go_annotations: PathBuf,
@@ -243,7 +239,6 @@ fn main() -> Result<()> {
         } => match data_type {
             Groupable::Base => sequences::basic::group(&path, max_count, &output)?,
             Groupable::Crs => sequences::crs::group(&path, max_count, &output)?,
-            Groupable::Feedback => sequences::feedback::group(&path, max_count, &output)?,
             Groupable::GoAnnotations => sequences::go_annotation::group(&path, max_count, &output)?,
             Groupable::InteractingProteins => {
                 sequences::interacting_protein::group(&path, max_count, &output)?
@@ -275,7 +270,6 @@ fn main() -> Result<()> {
             SequenceCommand::Merge {
                 base,
                 crs,
-                feedback,
                 go_annotations,
                 interacting_proteins,
                 interacting_rnas,
@@ -295,7 +289,6 @@ fn main() -> Result<()> {
                 vec![
                     base,
                     crs,
-                    feedback,
                     go_annotations,
                     interacting_proteins,
                     interacting_rnas,

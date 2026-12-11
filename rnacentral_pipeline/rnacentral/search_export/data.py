@@ -721,7 +721,6 @@ builder = entry(
                 fields("organelle", unique_lower, keys="organelles"),
                 fields("expert_db", unique, keys="databases"),
                 fields("common_name", normalize_common_name),
-                fields("function", values, keys="functions"),
                 fields("gene", get_genes, keys=("genes", "products")),
                 fields("gene_synonym", gene_synonyms, keys="gene_synonyms"),
                 field("rna_type", normalize_rna_type),
@@ -784,12 +783,6 @@ builder = entry(
                 ),
                 fields("has_conserved_structure", has_value, keys="crs"),
                 fields("conserved_structure", get_or_empty("crs_ids"), keys="crs"),
-                fields("overlaps_with", get_or_empty("overlaps_with"), keys="overlaps"),
-                fields(
-                    "no_overlaps_with",
-                    get_or_empty("no_overlaps_with"),
-                    keys="overlaps",
-                ),
                 fields("has_secondary_structure", has_value, keys="secondary"),
                 fields(
                     "secondary_structure_model",
