@@ -29,6 +29,44 @@ from . import helpers
 LOGGER = logging.getLogger(__name__)
 
 
+def gene_names(data):
+    # Only a name that labels one gene in the file can stand in for its id
+    if "Gene Name" not in data.columns:
+        return pl.DataFrame(schema={"gene_name": pl.Utf8, "GeneID": pl.Utf8})
+    return (
+        data.select(gene_name=pl.col("Gene Name").cast(pl.Utf8), GeneID="GeneID")
+        .drop_nulls()
+        .filter(pl.len().over("gene_name") == 1)
+    )
+
+
+def link(lookup, taxids, found, names):
+    # A hit keeps the lookup value it matched (id or symbol) as key, and EA's id as gene
+    lookup_data = pl.scan_csv(lookup).join(
+        taxids.lazy(), left_on="ea_taxid", right_on="taxid"
+    )
+    found = found.lazy()
+    by_id = (
+        lookup_data.select("urs_taxid", key="gene")
+        .drop_nulls("key")
+        .unique()
+        .join(found, left_on="key", right_on="GeneID")
+        .with_columns(gene=pl.col("key"))
+    )
+    by_name = (
+        lookup_data.select("urs_taxid", key="gene_name")
+        .drop_nulls("key")
+        .unique()
+        .join(names.lazy(), left_on="key", right_on="gene_name")
+        .join(found, on="GeneID")
+        .rename({"GeneID": "gene"})
+    )
+    columns = ["urs_taxid", "experiment", "key", "gene"]
+    return pl.concat([by_id.select(columns), by_name.select(columns)]).collect(
+        streaming=True
+    )
+
+
 def parse_differential(analytics, sdrf_path, lookup):
     """
     Join the analytics against the lookup to get only rows for genes we care about
@@ -51,8 +89,11 @@ def parse_differential(analytics, sdrf_path, lookup):
     )
     if "Gene.ID" in analytics_data.columns:
         analytics_data = analytics_data.rename({"Gene.ID": "GeneID"})
+    if "Gene ID" in analytics_data.columns:
+        analytics_data = analytics_data.rename({"Gene ID": "GeneID"})
     if analytics_data.height == 0:
         raise ValueError(f"Analytics data for {analytics} was empty, abort parsing")
+    names = gene_names(analytics_data)
     analytics_data = (
         analytics_data.filter(
             pl.any_horizontal(pl.selectors.contains("p-value").is_not_null())
@@ -61,8 +102,6 @@ def parse_differential(analytics, sdrf_path, lookup):
         .filter(pl.any_horizontal(pl.selectors.contains("log2foldchange").abs().ge(1)))
         .with_columns(experiment=pl.lit(analytics.parent.parts[-1]))
     )
-    if "Gene ID" in analytics_data.columns:
-        analytics_data = analytics_data.rename({"Gene ID": "GeneID"})
 
     analytics_data = analytics_data.select(["GeneID", "experiment"])
 
@@ -86,19 +125,7 @@ def parse_differential(analytics, sdrf_path, lookup):
         taxid=pl.col("ontology").str.split("NCBITaxon_").list.last().cast(pl.Int64)
     ).select("taxid")
 
-    lookup_data = (
-        pl.scan_csv(lookup)
-        .unique(["urs_taxid", "gene"])
-        .select(["urs_taxid", "taxid", "gene"])
-        .join(taxids.lazy(), on="taxid")
-    )
-    output_data = (
-        lookup_data.join(analytics_data.lazy(), left_on="gene", right_on="GeneID")
-        .select(["urs_taxid", "experiment"])
-        .collect(streaming=True)
-    )
-
-    return output_data
+    return link(lookup, taxids, analytics_data, names)
 
 
 def parse_baseline(tpms, sdrf_path, lookup):
@@ -112,13 +139,16 @@ def parse_baseline(tpms, sdrf_path, lookup):
 
     """
 
+    tpms_data = pl.read_csv(
+        tpms,
+        separator="\t",
+        null_values=["NA"],
+    )
+    if "Gene ID" in tpms_data.columns:
+        tpms_data = tpms_data.rename({"Gene ID": "GeneID"})
+    names = gene_names(tpms_data)
     tpms_data = (
-        pl.read_csv(
-            tpms,
-            separator="\t",
-            null_values=["NA"],
-        )
-        .with_columns(
+        tpms_data.with_columns(
             pl.selectors.matches(r"^g\d+")
             .str.split(",")
             .list.eval(pl.element().cast(pl.Float64))
@@ -127,8 +157,6 @@ def parse_baseline(tpms, sdrf_path, lookup):
         .filter(pl.any_horizontal(pl.selectors.matches(r"^g\d+").gt(0.5)))
         .with_columns(experiment=pl.lit(tpms.parent.parts[-1]))
     )
-    if "Gene ID" in tpms_data.columns:
-        tpms_data = tpms_data.rename({"Gene ID": "GeneID"})
 
     tpms_data = tpms_data.select(["GeneID", "experiment"])
 
@@ -151,19 +179,7 @@ def parse_baseline(tpms, sdrf_path, lookup):
         taxid=pl.col("ontology").str.split("NCBITaxon_").list.last().cast(pl.Int64)
     ).select("taxid")
 
-    lookup_data = (
-        pl.scan_csv(lookup)
-        .unique(["urs_taxid", "gene"])
-        .select(["urs_taxid", "taxid", "gene"])
-        .join(taxids.lazy(), on="taxid")
-    )
-    output_data = (
-        lookup_data.join(tpms_data.lazy(), left_on="gene", right_on="GeneID")
-        .select(["urs_taxid", "experiment"])
-        .collect(streaming=True)
-    )
-
-    return output_data
+    return link(lookup, taxids, tpms_data, names)
 
 
 def parse(handle, lookup):
@@ -174,17 +190,32 @@ def parse(handle, lookup):
     should give us the transcript level linkage we're after without any further
     processing.
     """
-    ## Group on urs to get a list of matching experiments
-    grouped_data = (
-        pl.scan_ndjson(handle).group_by("urs_taxid").agg(pl.col("experiment"))
+    ## An RNA can reach one EA gene by id and by name, so pool experiments per gene
+    found = pl.scan_ndjson(handle)
+    experiments = found.group_by(["urs_taxid", "gene"]).agg(
+        pl.col("experiment").unique().sort()
     )
 
-    ## The lookup keeps accessions matched only on synonyms, whose gene is
-    ## null; the hits were joined on gene so only those rows can be entries
-    lookup_data = pl.scan_csv(lookup).filter(pl.col("gene").is_not_null())
-    ## Join against lookup to get the rest of the required information
-    hits = grouped_data.join(lookup_data, on="urs_taxid", how="inner").collect(
-        streaming=True
+    ## Hits name the lookup row they matched by key: its gene id, or its symbol
+    ## Rows with neither were matched only on synonyms and never become entries
+    ## A row repeats once per EA taxid it answers to, so drop that before joining
+    lookup_data = (
+        pl.scan_csv(lookup)
+        .with_columns(key=pl.coalesce("gene", "gene_name"))
+        .drop_nulls("key")
+        .drop("ea_taxid", "gene", "gene_name")
+        .unique()
+    )
+    ## The entry takes EA's gene id from the hit, even when matched by symbol
+    ## One entry per RNA and gene, taking the row matched by id for its description
+    hits = (
+        found.select("urs_taxid", "key", "gene")
+        .unique()
+        .join(lookup_data, on=["urs_taxid", "key"], how="inner")
+        .sort(pl.col("key") != pl.col("gene"), "description", nulls_last=True)
+        .unique(["urs_taxid", "gene"], keep="first", maintain_order=True)
+        .join(experiments, on=["urs_taxid", "gene"])
+        .collect(streaming=True)
     )
     LOGGER.info("Parsed %s hits", hits.height)
     for hit in hits.iter_rows(named=True):
