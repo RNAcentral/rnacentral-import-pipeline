@@ -90,3 +90,41 @@ def test_one_entry_when_lookup_row_serves_several_ea_taxids(tmp_path):
     assert [(e.primary_id, e.ncbi_tax_id) for e in entries] == [
         ("EXPRESSIONATLAS:OS1", 39947)
     ]
+
+
+def test_one_entry_when_rna_matches_gene_by_id_and_by_name(tmp_path):
+    # A name only counts where it is unique in a file, so its experiments can be a subset
+    lookup = tmp_path / "lookup.csv"
+    lookup.write_text(
+        LOOKUP_HEADER
+        + "URS0000000001_9606,9606,9606,ENSG1,,ENST1,,,ensembl,1,SO:0000655,ACGU\n"
+        + "URS0000000001_9606,9606,9606,,FOO,LNC1,,,lncipedia,1,SO:0000655,ACGU\n"
+        + "URS0000000001_9606,9606,9606,,FOO,NR_1,,,refseq,1,SO:0000655,ACGU\n"
+    )
+    hits = tmp_path / "hits.ndjson"
+    rows = [("E-1", "ENSG1"), ("E-2", "ENSG1"), ("E-1", "FOO")]
+    hits.write_text(
+        "".join(
+            json.dumps(
+                {
+                    "urs_taxid": "URS0000000001_9606",
+                    "experiment": experiment,
+                    "key": key,
+                    "gene": "ENSG1",
+                }
+            )
+            + "\n"
+            for experiment, key in rows
+        )
+    )
+
+    with patch(
+        "rnacentral_pipeline.databases.helpers.phylogeny.phylogeny",
+        return_value=PHYLOGENY,
+    ):
+        entries = list(parser.parse(hits, lookup))
+
+    assert [
+        (e.primary_id, e.description, sorted(e.note_data["experiments"]))
+        for e in entries
+    ] == [("EXPRESSIONATLAS:ENSG1", "ensembl", ["E-1", "E-2"])]

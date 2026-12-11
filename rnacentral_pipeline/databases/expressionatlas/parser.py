@@ -190,11 +190,10 @@ def parse(handle, lookup):
     should give us the transcript level linkage we're after without any further
     processing.
     """
-    ## Group on urs to get a list of matching experiments
-    grouped_data = (
-        pl.scan_ndjson(handle)
-        .group_by(["urs_taxid", "key", "gene"])
-        .agg(pl.col("experiment"))
+    ## An RNA can reach one EA gene by id and by name, so pool experiments per gene
+    found = pl.scan_ndjson(handle)
+    experiments = found.group_by(["urs_taxid", "gene"]).agg(
+        pl.col("experiment").unique().sort()
     )
 
     ## Hits name the lookup row they matched by key: its gene id, or its symbol
@@ -208,8 +207,15 @@ def parse(handle, lookup):
         .unique()
     )
     ## The entry takes EA's gene id from the hit, even when matched by symbol
-    hits = grouped_data.join(lookup_data, on=["urs_taxid", "key"], how="inner").collect(
-        streaming=True
+    ## One entry per RNA and gene, taking the row matched by id for its description
+    hits = (
+        found.select("urs_taxid", "key", "gene")
+        .unique()
+        .join(lookup_data, on=["urs_taxid", "key"], how="inner")
+        .sort(pl.col("key") != pl.col("gene"), "description", nulls_last=True)
+        .unique(["urs_taxid", "gene"], keep="first", maintain_order=True)
+        .join(experiments, on=["urs_taxid", "gene"])
+        .collect(streaming=True)
     )
     LOGGER.info("Parsed %s hits", hits.height)
     for hit in hits.iter_rows(named=True):
