@@ -1,7 +1,4 @@
-use std::{
-    collections::HashSet,
-    iter::FromIterator,
-};
+use std::collections::HashSet;
 
 use crate::{
     fields::{
@@ -131,10 +128,6 @@ impl Gene {
         }
         boost
     }
-
-    pub fn member_urs_taxids(&self) -> impl Iterator<Item = &str> {
-        self.members.iter().map(|m| m.urs_taxid())
-    }
 }
 
 impl SearchEntry<GeneEntry> for Gene {
@@ -165,14 +158,12 @@ impl SearchEntry<GeneEntry> for Gene {
             GeneFields::Boost => self.boost().into(),
             GeneFields::StandardName => self.region.gene_name().into(),
             GeneFields::QcWarningFound => false.into(),
-            GeneFields::GeneMember => SearchValue::from_iter(self.member_urs_taxids()),
             GeneFields::HasSecondaryStructure => false.into(),
             GeneFields::HasLitScan => self.has_lit_scan().into(),
             GeneFields::HasLitsumm => self.has_litsumm().into(),
             GeneFields::HasEditingEvent => false.into(),
             GeneFields::InsdcRNAType => "Gene".into(),
             GeneFields::SoRnaTypeName => self.so_names().into(),
-            GeneFields::PublicGeneName => self.region.gene_name().into(),
             GeneFields::TaxString => self.tax_strings().into(),
         }
     }

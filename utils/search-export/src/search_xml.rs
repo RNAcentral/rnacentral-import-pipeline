@@ -172,9 +172,6 @@ where
     fn search_entry(self) -> Entry {
         let mut entry = Entry::new(self.id().to_string(), self.name(), self.description());
 
-        // All entries are active
-        entry.add_field("active", true);
-
         // All entries have an `entry_type` value
         entry.add_field("entry_type", E::entry_type());
 
@@ -384,5 +381,53 @@ impl AdditionalFields {
             root: root.into(),
             children: members,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fields::{
+        GeneEntry,
+        GeneFields,
+    };
+
+    struct Bare;
+
+    impl SearchEntry<GeneEntry> for Bare {
+        fn id(&self) -> &str {
+            "RNACG1"
+        }
+
+        fn name(&self) -> &str {
+            "name"
+        }
+
+        fn description(&self) -> &str {
+            "description"
+        }
+
+        fn taxid(&self) -> usize {
+            9606
+        }
+
+        fn field_values(&self, _: &GeneFields) -> SearchValue {
+            SearchValue::empty()
+        }
+
+        fn tree_field_values(&self, _: &crate::fields::SoRnaTreeField) -> (String, Vec<String>) {
+            ("root".to_string(), Vec::new())
+        }
+
+        fn cross_references(&self) -> impl IntoIterator<Item = CrossReference> {
+            Vec::new()
+        }
+    }
+
+    #[test]
+    fn entries_do_not_carry_an_active_field() {
+        let entry = Bare.search_entry();
+        assert!(entry.additional_fields.fields.iter().any(|f| f.name == "entry_type"));
+        assert!(!entry.additional_fields.fields.iter().any(|f| f.name == "active"));
     }
 }

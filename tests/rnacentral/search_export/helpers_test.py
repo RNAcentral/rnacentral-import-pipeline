@@ -4,7 +4,6 @@ import pytest
 
 from rnacentral_pipeline.rnacentral.search_export import data
 
-INSDC = "Submitted (12-JAN-2020) to the INSDC. Smith lab"
 NO_ISSUE = {"has_issue": False}
 
 
@@ -72,11 +71,6 @@ def test_as_authors_splits_and_dedupes():
 )
 def test_parse_note(note, expected):
     assert data.parse_note(note) == expected
-
-
-def test_insdc_titles_are_separated_from_journals():
-    assert data.as_journals(["Nature", INSDC, None]) == {"Nature"}
-    assert list(data.as_insdc(["Nature", INSDC, None])) == ["Smith lab"]
 
 
 def test_names_and_short_urs():
@@ -153,8 +147,6 @@ def test_popular_species_and_rna_type_names():
     assert data.as_popular(9606) == 9606
     assert data.as_popular(1) is None
     assert data.normalize_rna_type(["misc_RNA"]) == "misc RNA"
-    assert data.as_active(["Y"]) == "Obsolete"
-    assert data.as_active(["N"]) == "Active"
 
 
 def test_go_annotation_fields():
@@ -217,12 +209,6 @@ def test_notes_give_diseases_urls_and_synonyms():
     assert data.diseases(notes) == ["d1", "d2"]
     assert data.urls(notes) == ["http://x"]
     assert data.gene_synonyms({"a;b", "c, d", None, "e"}) == {"a", "b", "c", "d", "e"}
-
-
-def test_pdb_ids_keep_the_entry_and_chain():
-    xrefs = [{"name": "PDBE", "accession": "1ABC_A_B"}, {"name": "X", "accession": "q"}]
-
-    assert data.pdb_ids(xrefs) == ["1ABC_B"]
 
 
 def test_editing_event_fields():

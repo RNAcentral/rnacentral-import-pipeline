@@ -45,8 +45,6 @@ pub enum SequenceFields {
     HasGenomicCoordinates,
     Md5,
     Author,
-    Journal,
-    InsdcSubmission,
     PubTitle,
     PubId,
     PopularSpecies,
@@ -55,7 +53,6 @@ pub enum SequenceFields {
     StandardName,
     RfamFamilyName,
     RfamId,
-    RfamClan,
     QcWarning,
     QcWarningFound,
     TaxString,
@@ -76,7 +73,6 @@ pub enum SequenceFields {
     HasSecondaryStructure,
     SecondaryStructureModel,
     SecondaryStructureSource,
-    PdbidEntityid,
     Disease,
     Url,
     OrfSource,
@@ -96,7 +92,6 @@ pub enum GeneFields {
     Length,
     ExpertDb,
     Gene,
-    PublicGeneName,
     GeneSynonym,
     #[strum(serialize = "rna_type")]
     InsdcRNAType,
@@ -105,7 +100,6 @@ pub enum GeneFields {
     Boost,
     StandardName,
     QcWarningFound,
-    GeneMember,
     HasSecondaryStructure,
     HasLitScan,
     HasLitsumm,
@@ -128,5 +122,12 @@ mod tests {
     #[test]
     fn genes_export_tax_string() {
         assert!(GeneFields::iter().any(|f| f.to_string() == "tax_string"));
+    }
+
+    #[test]
+    fn genes_do_not_export_removed_fields() {
+        for removed in ["gene_member", "public_gene_name"] {
+            assert!(!GeneFields::iter().any(|f| f.to_string() == removed), "{removed}");
+        }
     }
 }

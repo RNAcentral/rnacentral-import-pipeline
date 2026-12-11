@@ -204,3 +204,50 @@ def test_ncrna_boost_is_unchanged():
     clean = {"has_issue": False}
     tree = NCRNA_TREE + [("SO:0001877", "lncRNA")]
     assert data.boost(9606, ["N"], ["lncRNA"], tree, ["Ensembl"], clean) == "3"
+
+
+def closed_over(func, var):
+    cells = (c.cell_contents for c in func.__closure__)
+    return dict(zip(func.__code__.co_freevars, cells))[var]
+
+
+def exported_field_names(spec):
+    names = set()
+    for func in spec:
+        if func.__name__.startswith("section_"):
+            names |= exported_field_names(closed_over(func, "spec"))
+        elif "_field-" in func.__name__:
+            names.add(func.__name__.split("_field-", 1)[1])
+    return names
+
+
+# Agreed in the Nov 2026 search field review: nothing searches or displays these.
+@pytest.mark.parametrize(
+    "name", ["active", "journal", "insdc_submission", "rfam_clan", "pdbid_entityid"]
+)
+def test_unused_fields_are_not_exported(name):
+    names = exported_field_names(closed_over(data.builder, "spec"))
+    assert "boost" in names
+    assert name not in names
+
+
+def exported_field(name, spec=None):
+    if spec is None:
+        spec = closed_over(data.builder, "spec")
+    for func in spec:
+        if func.__name__.startswith("section_"):
+            found = exported_field(name, closed_over(func, "spec"))
+            if found:
+                return found
+        elif func.__name__.endswith("_field-" + name):
+            return func
+
+
+# ENA gives one locus_tag and product per cross-reference, so the same value repeats.
+@pytest.mark.parametrize(
+    "name,key", [("locus_tag", "locus_tags"), ("product", "products")]
+)
+def test_repeated_values_are_written_once(name, key):
+    root = ET.Element("additional_fields")
+    exported_field(name)(root, {key: ["b", "a", "b", None]})
+    assert sorted(f.text for f in root) == ["a", "b"]

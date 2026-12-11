@@ -56,9 +56,6 @@ POPULAR_SPECIES = set(
     ]
 )
 
-INSDC_PATTERN = re.compile(r"(Submitted \(\d{2}\-\w{3}\-\d{4}\) to the INSDC\. ?)")
-
-
 # A tuple, not a set: note_references() below iterates this to build the
 # output list, and set iteration order depends on Python's per-process hash
 # randomization, which made the reference ordering non-deterministic.
@@ -233,16 +230,6 @@ def tree(name, generator, key=None):
     return fn
 
 
-def as_active(deleted):
-    """
-    Turn the deleted flag (Y/N) into the active term (Obsolete/Active).
-    """
-
-    if first(deleted) == "Y":
-        return "Obsolete"
-    return "Active"
-
-
 def as_authors(authors):
     result = set()
     for author in authors:
@@ -289,35 +276,6 @@ def parse_note(note):
         except:  # pylint: disable=W0702
             pass
     return {}
-
-
-def is_insdc(location):
-    """
-    Check if the given row is from an INSDC submission.
-    """
-    return re.match(INSDC_PATTERN, location)
-
-
-def as_journals(locations):
-    """
-    Extract the names of all actual journals from the location list.
-    """
-    return {l for l in locations if l and not is_insdc(l)}
-
-
-def as_insdc(locations):
-    """
-    Extract all INSDC titles from the location list.
-    """
-
-    for location in locations:
-        if not location:
-            continue
-
-        match = is_insdc(location)
-        if not match:
-            continue
-        yield location.replace(match.group(1), "")
 
 
 def as_name(upi, taxid):
@@ -645,16 +603,6 @@ def gene_synonyms(synonym_set):
     return result
 
 
-def pdb_ids(xrefs):
-    pdb_ids = []
-    for xref in xrefs:
-        if xref["name"] != "PDBE":
-            continue
-        parts = xref["accession"].split("_")
-        pdb_ids.append("%s_%s" % (parts[0], parts[2]))
-    return pdb_ids
-
-
 def diseases(notes):
     diseases = []
     for note in notes:
@@ -768,7 +716,6 @@ builder = entry(
             "additional_fields",
             [
                 field("short_urs", short_urs, keys=("urs", "taxid")),
-                field("active", as_active, keys="deleted"),
                 field("length", given),
                 field("entry_type", entry_type, keys="urs"),
                 fields("organelle", unique_lower, keys="organelles"),
@@ -778,12 +725,10 @@ builder = entry(
                 fields("gene", get_genes, keys=("genes", "products")),
                 fields("gene_synonym", gene_synonyms, keys="gene_synonyms"),
                 field("rna_type", normalize_rna_type),
-                fields("product", values, keys="products"),
+                fields("product", unique, keys="products"),
                 field("has_genomic_coordinates", given, keys="has_coordinates"),
                 field("md5", given),
                 fields("author", as_authors, keys="authors"),
-                fields("journal", as_journals, keys="journals"),
-                fields("insdc_submission", as_insdc, keys="journals"),
                 fields("pub_title", unique, keys="pub_titles"),
                 fields("pub_id", unique, keys="pub_ids"),
                 field("popular_species", as_popular, keys="taxid"),
@@ -799,11 +744,10 @@ builder = entry(
                         "qa_status",
                     ),
                 ),
-                fields("locus_tag", values, keys="locus_tags"),
+                fields("locus_tag", unique, keys="locus_tags"),
                 fields("standard_name", values, keys="standard_names"),
                 fields("rfam_family_name", values, keys="rfam_family_names"),
                 fields("rfam_id", values, keys="rfam_ids"),
-                fields("rfam_clan", values, keys="rfam_clans"),
                 fields("qc_warning", rfam_problems, keys="qa_status"),
                 field("qc_warning_found", problem_found, keys="qa_status"),
                 fields("tax_string", values, keys="tax_strings"),
@@ -857,7 +801,6 @@ builder = entry(
                     get_or_empty("secondary_structure_source"),
                     keys="secondary",
                 ),
-                fields("pdbid_entityid", pdb_ids, keys="cross_references"),
                 fields("disease", diseases, keys="notes"),
                 fields("url", urls, keys="notes"),
                 fields("so_rna_type_name", so_rna_type_name, keys="so_rna_type_tree"),

@@ -21,7 +21,6 @@ COPY (
       'standard_name', tax.name,
       'tax_string', tax.lineage,
       'authors', refs.authors,
-      'journal', refs.location,
       'pub_title', refs.title,
       'pub_id', refs.id,
       'pubmed_id', refs.pmid,
