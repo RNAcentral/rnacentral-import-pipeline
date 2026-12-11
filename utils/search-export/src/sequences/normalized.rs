@@ -258,7 +258,6 @@ impl SearchEntry<SequenceEntry> for Normalized {
             SequenceFields::NoOverlapsWith => todo!(),
             SequenceFields::HasSecondaryStructure => todo!(),
             SequenceFields::SecondaryStructureModel => todo!(),
-            SequenceFields::SecondaryStructureSource => todo!(),
             SequenceFields::Disease => todo!(),
             SequenceFields::Url => todo!(),
             SequenceFields::OrfSource => todo!(),

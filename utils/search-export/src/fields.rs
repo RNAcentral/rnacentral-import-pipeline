@@ -72,7 +72,6 @@ pub enum SequenceFields {
     NoOverlapsWith,
     HasSecondaryStructure,
     SecondaryStructureModel,
-    SecondaryStructureSource,
     Disease,
     Url,
     OrfSource,

@@ -11,7 +11,6 @@ use rnc_core::grouper;
 pub struct R2dt {
     pub id: usize,
     secondary_structure_model: String,
-    secondary_structure_source: String,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]

@@ -223,7 +223,15 @@ def exported_field_names(spec):
 
 # Agreed in the Nov 2026 search field review: nothing searches or displays these.
 @pytest.mark.parametrize(
-    "name", ["active", "journal", "insdc_submission", "rfam_clan", "pdbid_entityid"]
+    "name",
+    [
+        "active",
+        "journal",
+        "insdc_submission",
+        "rfam_clan",
+        "pdbid_entityid",
+        "secondary_structure_source",
+    ],
 )
 def test_unused_fields_are_not_exported(name):
     names = exported_field_names(closed_over(data.builder, "spec"))

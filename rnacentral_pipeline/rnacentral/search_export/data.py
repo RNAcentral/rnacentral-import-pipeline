@@ -796,11 +796,6 @@ builder = entry(
                     get_or_empty("secondary_structure_model"),
                     keys="secondary",
                 ),
-                fields(
-                    "secondary_structure_source",
-                    get_or_empty("secondary_structure_source"),
-                    keys="secondary",
-                ),
                 fields("disease", diseases, keys="notes"),
                 fields("url", urls, keys="notes"),
                 fields("so_rna_type_name", so_rna_type_name, keys="so_rna_type_tree"),
