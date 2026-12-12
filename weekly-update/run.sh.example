@@ -9,6 +9,8 @@
 set -euo pipefail
 IFS=$'\n\t'
 
+git pull --ff-only
+
 export NXF_OPTS='-Dnxf.pool.type=sync -Dnxf.pool.maxThreads=10000'
 
 [ -d work/tmp ] || mkdir -p work/tmp
