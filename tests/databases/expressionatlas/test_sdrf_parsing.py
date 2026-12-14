@@ -11,6 +11,7 @@ import pytest
 
 # Import the module containing the parse_condensed_sdrf function
 from rnacentral_pipeline.databases.expressionatlas.sdrf import parse_condensed_sdrf
+from rnacentral_pipeline.databases.helpers import phylogeny as phy
 
 
 class TestParseCondensedSdrf(unittest.TestCase):
@@ -83,12 +84,15 @@ class TestParseCondensedSdrf(unittest.TestCase):
         finally:
             os.unlink(temp_path)
 
-    def test_unusual_six_column_format(self):
-        # Test with unusual 6-column format
+    @patch(
+        "rnacentral_pipeline.databases.expressionatlas.sdrf.phy.taxid",
+        return_value=6239,
+    )
+    def test_organism_without_ontology_is_looked_up_by_name(self, taxid):
+        # Real files with no ontology on any row still have the empty second column
         content = (
-            "E-MTAB-456\tAssay1\tClass1\torganism\tHomo sapiens\tNCBITaxon_9606\n"
-            "E-MTAB-456\tAssay2\tClass2\torganism\tMus musculus\tNCBITaxon_10090\n"
-            "E-MTAB-456\tAssay3\tClass3\tfactor\ttreatment\t"
+            "E-MTAB-1333\tA-AFFY-60\tmut_h0.1\tcharacteristic\torganism\tCaenorhabditis elegans\n"
+            "E-MTAB-1333\tA-AFFY-60\tmut_h0.1\tfactor\tgenotype\twild type"
         )
 
         with tempfile.NamedTemporaryFile(mode="w+", delete=False) as temp_file:
@@ -98,35 +102,30 @@ class TestParseCondensedSdrf(unittest.TestCase):
         try:
             result = parse_condensed_sdrf(temp_path)
 
-            # Check if the DataFrame has the expected structure
-            self.assertEqual(result.shape, (3, 6))
-
-            # Check specific values for the unusual format
-            self.assertEqual(
-                result["exp_name"].to_list(), ["E-MTAB-456", "E-MTAB-456", "E-MTAB-456"]
-            )
-            self.assertEqual(
-                result["assay_name"].to_list(), ["Assay1", "Assay2", "Assay3"]
-            )
-            self.assertEqual(
-                result["feat_class"].to_list(), ["Class1", "Class2", "Class3"]
-            )
-            self.assertEqual(
-                result["feat_type"].to_list(), ["organism", "organism", "factor"]
-            )
-            self.assertEqual(
-                result["feat_value"].to_list(),
-                ["Homo sapiens", "Mus musculus", "treatment"],
-            )
+            self.assertEqual(result["assay_name"].to_list(), ["mut_h0.1", "mut_h0.1"])
+            self.assertEqual(result["feat_type"].to_list(), ["organism", "genotype"])
             self.assertEqual(
                 result["ontology"].to_list(),
-                ["NCBITaxon_9606", "NCBITaxon_10090", None],
+                ["http://purl.obolibrary.org/obo/NCBITaxon_6239", None],
             )
+            taxid.assert_called_once_with("Caenorhabditis elegans")
+        finally:
+            os.unlink(temp_path)
 
-            # Check warning log message for unusual format
-            self.assertIn(
-                "Unusual sdrf parsing with 6 columns, not 7 for experiment E-MTAB-456",
-                self.log_capture.getvalue(),
+    @patch(
+        "rnacentral_pipeline.databases.expressionatlas.sdrf.phy.taxid",
+        side_effect=phy.UnknownTaxonId("not a species"),
+    )
+    def test_organism_name_without_taxid_stays_empty(self, _):
+        content = "E-MTAB-1\t\tAssay1\tcharacteristic\torganism\tnot a species"
+
+        with tempfile.NamedTemporaryFile(mode="w+", delete=False) as temp_file:
+            temp_file.write(content)
+            temp_path = temp_file.name
+
+        try:
+            self.assertEqual(
+                parse_condensed_sdrf(temp_path)["ontology"].to_list(), [None]
             )
         finally:
             os.unlink(temp_path)
@@ -144,11 +143,20 @@ class TestParseCondensedSdrf(unittest.TestCase):
             temp_path = temp_file.name
 
         try:
-            result = parse_condensed_sdrf(temp_path)
+            with patch(
+                "rnacentral_pipeline.databases.expressionatlas.sdrf.phy.taxid",
+                return_value=10090,
+            ):
+                result = parse_condensed_sdrf(temp_path)
 
-            # Check the ontology column which should handle missing values
+            # The organism missing its ontology is filled in from its name
             self.assertEqual(
-                result["ontology"].to_list(), ["NCBITaxon_9606", None, "ONTO_12345"]
+                result["ontology"].to_list(),
+                [
+                    "NCBITaxon_9606",
+                    "http://purl.obolibrary.org/obo/NCBITaxon_10090",
+                    "ONTO_12345",
+                ],
             )
         finally:
             os.unlink(temp_path)
