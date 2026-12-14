@@ -67,8 +67,7 @@ def test_parses_hits_and_absence(tmp_path: Path):
 def test_feature_coordinates_and_strand(tmp_path: Path):
     data = _run(tmp_path)
     regions = next(
-        regions for result, regions in data
-        if result.urs_taxid == "URS0000000001_9606"
+        regions for result, regions in data if result.urs_taxid == "URS0000000001_9606"
     )
     alu, line = regions
     assert (alu.start, alu.stop, alu.strand) == (10, 210, "+")
@@ -77,3 +76,18 @@ def test_feature_coordinates_and_strand(tmp_path: Path):
     urs, taxid, start, stop, metadata = alu.writeable()
     assert (urs, taxid, start, stop) == ("URS0000000001", "9606", "10", "210")
     assert json.loads(metadata)["class"] == "SINE/Alu"
+
+
+def test_overlapping_hits_are_not_double_counted():
+    from rnacentral_pipeline.repeatmasker.data import RepeatmaskerResult, RepeatRegion
+
+    def region(start, stop):
+        return RepeatRegion(
+            "URS0000000001_9606", start, stop, "x", "LINE/L1", "+", 0.0, 1
+        )
+
+    # [0,60) and [40,100) overlap by 20; [10,20) is nested: 100 bases covered.
+    result = RepeatmaskerResult.build(
+        "URS0000000001_9606", 200, [region(40, 100), region(0, 60), region(10, 20)]
+    )
+    assert result.repeat_coverage == 0.5

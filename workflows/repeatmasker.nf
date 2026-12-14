@@ -50,7 +50,9 @@ process repeatmasker_scan {
 
   script:
   """
-  RepeatMasker -engine hmmer -species root -pa ${params.repeatmasker.cpus} -dir . $sequences
+  # -nolow: skip simple/low-complexity repeats, which hit most long RNAs and
+  # are not what the repetitive-region flag is meant to catch.
+  RepeatMasker -engine hmmer -species root -nolow -pa ${params.repeatmasker.cpus} -dir . $sequences
   # RepeatMasker omits the .out file when a chunk has zero hits; create an empty
   # one so the parser still emits absence rows for every scanned sequence.
   touch ${sequences}.out

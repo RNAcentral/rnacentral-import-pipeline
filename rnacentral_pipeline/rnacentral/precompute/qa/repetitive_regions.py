@@ -23,5 +23,7 @@ def validate(sequence: Sequence) -> QaResult:
     # No RepeatMasker result counts as ok: the QA column is NOT NULL.
     if not sequence.from_repeat:
         return QaResult.ok(NAME)
-    message = "This sequence overlaps a repetitive region, as annotated by RepeatMasker"
+    message = (
+        "At least half of this sequence is repetitive, as annotated by RepeatMasker"
+    )
     return QaResult.not_ok(NAME, message)

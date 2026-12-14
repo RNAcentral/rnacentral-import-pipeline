@@ -69,10 +69,13 @@ class RepeatmaskerResult:
     def build(
         cls, urs_taxid: str, length: int, regions: ty.List[RepeatRegion]
     ) -> RepeatmaskerResult:
-        # Naive covered-base count; repeat regions from RepeatMasker do not
-        # overlap within a query, so summing hit lengths is safe enough here.
-        # ponytail: naive sum, switch to interval merge if overlaps ever appear.
-        covered = sum(r.length for r in regions)
+        # Merge intervals: .out can list overlapping hits (flagged '*'), and
+        # coverage gates the QA flag, so it must not double count.
+        covered = 0
+        end = -1
+        for r in sorted(regions, key=lambda r: r.start):
+            covered += max(0, r.stop - max(r.start, end))
+            end = max(end, r.stop)
         coverage = covered / length if length else 0.0
         return cls(
             urs_taxid=urs_taxid,

@@ -38,5 +38,5 @@ def test_not_ok_when_sequence_overlaps_repeat():
     assert result.has_issue is True
     assert (
         result.message
-        == "This sequence overlaps a repetitive region, as annotated by RepeatMasker"
+        == "At least half of this sequence is repetitive, as annotated by RepeatMasker"
     )
