@@ -57,10 +57,6 @@ COPY(
   WHERE xref.deleted = 'N'
   AND upper(rnc_database.descr) IN (
     'ENSEMBL',
-    'ENSEMBL_PLANTS',
-    'ENSEMBL_METAZOA',
-    'ENSEMBL_PROTISTS',
-    'ENSEMBL_FUNGI',
     'ENSEMBL_GENCODE',
     'FLYBASE',
     'WORMBASE',
