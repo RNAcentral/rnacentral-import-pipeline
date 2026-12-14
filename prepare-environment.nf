@@ -24,11 +24,30 @@ process get_r2dt_data {
   """
 }
 
+process get_dfam_data {
+  container ''
+
+  input:
+    tuple val(data_dir), val(url)
+
+  script:
+  """
+  mkdir -p $data_dir
+  cd $data_dir
+  # Drop partitions from an older Dfam release; FamDB refuses mixed releases.
+  rm -f *.h5
+  fname=\$(basename "$url")
+  wget -O "\$fname" "$url"
+  gunzip -f "\$fname"
+  """
+}
+
 workflow prepare_environment {
   main:
     channel.of("Starting environment preparation") | slack_message
 
     channel.of("$params.r2dt.cms_path/../")| get_r2dt_data
+    channel.of([params.repeatmasker.dfam_path, params.repeatmasker.dfam_url]) | get_dfam_data
 }
 
 workflow {

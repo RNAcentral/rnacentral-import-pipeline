@@ -131,6 +131,11 @@ ATTACHMENTS = [
         lambda raw: as_optional_scalar(raw, "is_protein_coding", "possible_orf_tcode"),
         cardinality="optional",
     ),
+    Attachment(
+        "repeatmasker.parquet",
+        lambda raw: as_optional_scalar(raw, "has_repeats", "from_repeat"),
+        cardinality="optional",
+    ),
 ]
 
 

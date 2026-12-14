@@ -240,7 +240,7 @@ def test_orf_join_possible_orf_is_first_non_null_not_any_true(tmp_path):
     assert out.to_dicts()[0]["possible_orf"] is False
 
 
-def test_attachments_list_has_all_seven_non_spine_types():
+def test_attachments_list_has_all_non_spine_types():
     names = {a.filename for a in metadata.ATTACHMENTS}
     assert names == {
         "coordinates.parquet",
@@ -250,6 +250,7 @@ def test_attachments_list_has_all_seven_non_spine_types():
         "orfs.parquet",
         "stopfree.parquet",
         "tcode.parquet",
+        "repeatmasker.parquet",
     }
 
 
@@ -264,6 +265,7 @@ _DUMMY_ATTACHMENT_ROWS = {
     "orfs": {"id": 0, "source": None, "is_protein_coding": None},
     "stopfree": {"id": 0, "is_protein_coding": None},
     "tcode": {"id": 0, "is_protein_coding": None},
+    "repeatmasker": {"id": 0, "has_repeats": None},
 }
 
 
@@ -314,6 +316,7 @@ def test_build_writes_absolute_paths_to_the_manifest_even_with_a_relative_output
             "orfs",
             "stopfree",
             "tcode",
+            "repeatmasker",
         ],
     )
     ranges_path = tmp_path / "urs_taxid.csv"
@@ -355,6 +358,7 @@ def test_build_writes_one_output_file_per_range_and_a_manifest(tmp_path):
             "orfs",
             "stopfree",
             "tcode",
+            "repeatmasker",
         ],
     )
 
@@ -398,7 +402,16 @@ def test_build_logs_a_warning_with_dropped_count_for_an_unmatched_attachment_id(
         raw_dir / "coordinates.parquet", [{"id": 1, "x": 1}, {"id": 99, "x": 2}]
     )
     _write_unused_attachments(
-        raw_dir, ["rfam-hits", "r2dt-hits", "previous", "orfs", "stopfree", "tcode"]
+        raw_dir,
+        [
+            "rfam-hits",
+            "r2dt-hits",
+            "previous",
+            "orfs",
+            "stopfree",
+            "tcode",
+            "repeatmasker",
+        ],
     )
 
     ranges_path = tmp_path / "urs_taxid.csv"
@@ -440,6 +453,7 @@ def test_build_produces_a_valid_empty_file_for_a_range_matching_no_ids(tmp_path)
             "orfs",
             "stopfree",
             "tcode",
+            "repeatmasker",
         ],
     )
 
@@ -506,7 +520,16 @@ def test_build_logs_a_warning_for_duplicate_rows_in_a_zero_or_one_attachment(
         ],
     )
     _write_unused_attachments(
-        raw_dir, ["coordinates", "rfam-hits", "previous", "orfs", "stopfree", "tcode"]
+        raw_dir,
+        [
+            "coordinates",
+            "rfam-hits",
+            "previous",
+            "orfs",
+            "stopfree",
+            "tcode",
+            "repeatmasker",
+        ],
     )
 
     ranges_path = tmp_path / "urs_taxid.csv"
@@ -547,6 +570,7 @@ def test_metadata_build_cli_wires_through_to_metadata_build(tmp_path):
             "orfs",
             "stopfree",
             "tcode",
+            "repeatmasker",
         ],
     )
     ranges_path = tmp_path / "urs_taxid.csv"

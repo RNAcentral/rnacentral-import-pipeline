@@ -125,6 +125,7 @@ def sequence(
     possible_orf: ty.Optional[bool] = None,
     possible_orf_stopfree: ty.Optional[bool] = None,
     possible_orf_tcode: ty.Optional[bool] = None,
+    from_repeat: ty.Optional[bool] = None,
 ) -> Sequence:
     return Sequence(
         urs="URS0000000001",
@@ -142,4 +143,5 @@ def sequence(
         possible_orf=possible_orf,
         possible_orf_stopfree=possible_orf_stopfree,
         possible_orf_tcode=possible_orf_tcode,
+        from_repeat=from_repeat,
     )

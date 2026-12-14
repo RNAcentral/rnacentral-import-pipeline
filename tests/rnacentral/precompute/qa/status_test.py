@@ -176,12 +176,19 @@ def test_sequences_without_active_accessions_are_still_qa_checked():
     assert status.incomplete_sequence.has_issue is not None
 
 
-def test_repetitive_region_is_always_reported_ok():
-    # The column is NOT NULL in the QA table; the check itself was removed.
+def test_repetitive_region_is_ok_without_a_repeatmasker_result():
+    # The column is NOT NULL in the QA table, so no result must not be null.
     from .. import builders
 
     status = qa.status(builders.context(), builders.sequence(), "rRNA")
     assert status.from_repetitive_region.has_issue is False
+
+
+def test_repetitive_region_flags_a_repeatmasker_hit():
+    from .. import builders
+
+    status = qa.status(builders.context(), builders.sequence(from_repeat=True), "rRNA")
+    assert status.from_repetitive_region.has_issue is True
 
 
 @pytest.mark.parametrize("database", ["SGD_CODING", "ENA_CODING", "REGULONDB"])
