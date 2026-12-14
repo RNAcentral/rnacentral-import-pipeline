@@ -32,9 +32,11 @@ process fetch_unmapped_sequences {
   tuple val(species), val(assembly_id), val(taxid), val(_genome_url), val(_gff_url), path(possible_query), path(mapped_query), path(query)
 
   output:
-  tuple val(species), path('parts/*.fasta')
+  tuple val(species), path('parts/*.fasta'), emit: chunks
+  tuple val(species), path('long.fasta'), emit: long
 
   script:
+  def blat_max = params.genome_mapping.blat.max_length
   """
   set -euo pipefail
 
@@ -58,15 +60,21 @@ process fetch_unmapped_sequences {
   if [[ -s urs-to-compute ]]; then
     psql -q -v ON_ERROR_STOP=1 -f "$query" "\$PGDATABASE" > raw.json
     json2fasta raw.json rnacentral.fasta
-    seqkit shuffle --two-pass rnacentral.fasta > shuffled.fasta
-
-    split-sequences \
-      --max-nucleotides ${params.genome_mapping.fetch_unmapped_sequences.nucleotides_per_chunk} \
-      --max-sequences ${params.genome_mapping.fetch_unmapped_sequences.sequences_per_chunk} \
-        shuffled.fasta parts
+    # Long, repeat-rich sequences take blat days per chunk; minimap2 maps them in seconds
+    seqkit seq -M ${blat_max} rnacentral.fasta > short.fasta
+    seqkit seq -m ${blat_max + 1} rnacentral.fasta > long.fasta
+    # seqkit shuffle exits 255 on an empty file
+    if [[ -s short.fasta ]]; then
+      seqkit shuffle --two-pass short.fasta > shuffled.fasta
+      split-sequences \
+        --max-nucleotides ${params.genome_mapping.fetch_unmapped_sequences.nucleotides_per_chunk} \
+        --max-sequences ${params.genome_mapping.fetch_unmapped_sequences.sequences_per_chunk} \
+          shuffled.fasta parts
+    fi
   else
-    touch parts/empty.fasta
+    touch long.fasta
   fi
+  ls parts/*.fasta > /dev/null 2>&1 || touch parts/empty.fasta
   """
 }
 
@@ -252,6 +260,36 @@ process blat {
   """
 }
 
+process minimap2 {
+  tag { species }
+  // Barley peaked at 35GB; SLURM kills reach Nextflow with no exit status, so retry on attempt
+  memory { 48.GB * task.attempt }
+  cpus 8
+  errorStrategy { task.attempt <= 2 ? 'retry' : 'ignore' }
+  maxRetries 2
+
+  input:
+  tuple val(species), val(assembly), path(genome), path(sequences)
+
+  output:
+  tuple val(species), path('selected.json'), emit: hits
+  path "attempted.${params.writer_format}", emit: attempted
+
+  script:
+  def attempted_out = "attempted.${params.writer_format}"
+  """
+  set -o pipefail
+
+  minimap2 -x splice:hq -c -t ${task.cpus} $genome $sequences |\
+    rnac genome-mapping paf-to-psl - - |\
+    sort -k 10 |\
+    rnac genome-mapping blat serialize $assembly - - |\
+    rnac genome-mapping blat select - selected.json
+
+  rnac genome-mapping create-attempted $sequences $assembly $attempted_out
+  """
+}
+
 process select_mapped_locations {
   tag { species }
   memory { '20GB' }
@@ -329,8 +367,9 @@ workflow genome_mapping {
       | combine(possible_sql) \
       | combine(mapped_sql) \
       | combine(unmapped_sql) \
-      | fetch_unmapped_sequences \
-      | set { split_sequences }
+      | fetch_unmapped_sequences
+
+      fetch_unmapped_sequences.out.chunks.set { split_sequences }
 
       genome_info \
       | download_genome \
@@ -359,8 +398,13 @@ workflow genome_mapping {
       | filter { _s, _a, _g, _o, chunk -> !chunk.isEmpty() } \
       | blat
 
-      blat.out.hits | groupTuple | select_mapped_locations | collect | set { hits }
-      blat.out.attempted | collect | set { attempted }
+      genomes \
+      | join(fetch_unmapped_sequences.out.long) \
+      | filter { _s, _a, _g, sequences -> !sequences.isEmpty() } \
+      | minimap2
+
+      blat.out.hits | mix(minimap2.out.hits) | groupTuple | select_mapped_locations | collect | set { hits }
+      blat.out.attempted | mix(minimap2.out.attempted) | collect | set { attempted }
 
       load_mapping(hits, hits_ctl, post_load, attempted, attempted_ctl, attempted_post_load) | set { done }
     } else {

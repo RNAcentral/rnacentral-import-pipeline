@@ -20,6 +20,7 @@ from rnacentral_pipeline.output_format import format_option
 from rnacentral_pipeline.rnacentral import attempted
 from rnacentral_pipeline.rnacentral.genome_mapping import (
     blat,
+    minimap2,
     remote_files,
 )
 
@@ -98,6 +99,17 @@ def shard_plan(fai, output, max_bases):
     shard at a time.
     """
     blat.write_shard_plan(fai, output, max_bases=max_bases)
+
+
+@cli.command("paf-to-psl")
+@click.argument("paf", default="-", type=click.File("r"))
+@click.argument("output", default="-", type=click.File("w"))
+def paf_to_psl(paf, output):
+    """
+    Convert minimap2 PAF, run with -c, to PSL so its hits go through the same
+    serialize and select steps as blat's.
+    """
+    minimap2.write_psl(paf, output)
 
 
 @cli.command("remote-files")
