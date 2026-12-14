@@ -34,6 +34,8 @@ process get_dfam_data {
   """
   mkdir -p $data_dir
   cd $data_dir
+  # Drop partitions from an older Dfam release; FamDB refuses mixed releases.
+  rm -f *.h5
   fname=\$(basename "$url")
   wget -O "\$fname" "$url"
   gunzip -f "\$fname"
