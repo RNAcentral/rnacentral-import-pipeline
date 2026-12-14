@@ -17,7 +17,7 @@ def test_blat_and_minimap2_split_at_the_same_length():
     assert "def blat_max = params.genome_mapping.blat.max_length" in fetch
     assert "seqkit seq -M ${blat_max} rnacentral.fasta > short.fasta" in fetch
     assert "seqkit seq -m ${blat_max + 1} rnacentral.fasta > long.fasta" in fetch
-    assert re.search(r"blat\s*\{\s*//[^\n]*\n\s*max_length = 10000", CONFIG)
+    assert re.search(r"blat\s*\{\s*//[^\n]*\n\s*max_length = 500", CONFIG)
 
 
 # seqkit shuffle exits 255 on an empty file, which a species with only long sequences produces
