@@ -14,22 +14,15 @@ limitations under the License.
 """
 
 import collections as coll
-import enum
 import typing as ty
 
 import psycopg2
 import psycopg2.extras
-from attr import define
+from attr import define, field
 from attr.validators import instance_of as is_a
 from attr.validators import optional
 from pypika import CustomFunction, Query, Table
 from pypika import functions as fn
-
-
-class GpiFilter(enum.Enum):
-    NONE = "none"
-    SPECIES = "species"
-    REFERENCE_PROTEOME = "reference-proteome"
 
 
 @define
@@ -47,6 +40,9 @@ class GpiEntry:
     symbol: str | None
     precursors: ty.Set[str]
     aliases: ty.List[str]
+    # Which of the subset files the entry also goes in; not part of its content.
+    is_species: bool = field(default=False, eq=False)
+    in_reference_proteome: bool = field(default=False, eq=False)
 
     @property
     def taxid(self) -> int:
@@ -101,25 +97,32 @@ class GpiEntry:
         ]
 
 
-def generic_query(gpi_filter: GpiFilter = GpiFilter.NONE) -> Query:
+def generic_query() -> Query:
+    """
+    Every active entry, with the taxonomy flags that pick the species and
+    reference-proteome subsets, so one scan feeds all three GPI files.
+    """
     pre = Table("rnc_rna_precomputed")
     ont = Table("ontology_terms")
+    tax = Table("rnc_taxonomy")
     so_rna_type = fn.Coalesce(pre.assigned_so_rna_type, pre.so_rna_type)
-    query = (
+    return (
         Query.from_(pre)
-        .select(pre.urs_taxid, pre.taxid, pre.description, ont.name.as_("rna_type"))
+        .select(
+            pre.urs_taxid,
+            pre.taxid,
+            pre.description,
+            ont.name.as_("rna_type"),
+            (tax.rank == "species").as_("is_species"),
+            tax.reference_proteome.as_("in_reference_proteome"),
+        )
         .join(ont)
         .on(ont.ontology_term_id == so_rna_type)
+        # LEFT, so the full file never depends on the taxonomy row existing.
+        .left_join(tax)
+        .on(tax.id == pre.taxid)
         .where((pre.taxid.notnull()) & (pre.is_active == True))
     )
-    if gpi_filter in (GpiFilter.SPECIES, GpiFilter.REFERENCE_PROTEOME):
-        tax = Table("rnc_taxonomy")
-        query = query.join(tax).on(tax.id == pre.taxid)
-        if gpi_filter == GpiFilter.SPECIES:
-            query = query.where(tax.rank == "species")
-        elif gpi_filter == GpiFilter.REFERENCE_PROTEOME:
-            query = query.where(tax.reference_proteome == True)
-    return query
 
 
 # select
@@ -160,10 +163,8 @@ def mirbase_info_query() -> Query:
     )
 
 
-def get_generic(
-    conn, mirbase_info, gpi_filter: GpiFilter = GpiFilter.NONE, **kwargs
-) -> ty.Iterable[GpiEntry]:
-    query = kwargs.get("generic_query", generic_query(gpi_filter))
+def get_generic(conn, mirbase_info, **kwargs) -> ty.Iterable[GpiEntry]:
+    query = kwargs.get("generic_query", generic_query())
     # Named, so rows stream from the server instead of all loading at once.
     with conn.cursor(name="gpi", cursor_factory=psycopg2.extras.DictCursor) as cur:
         cur.execute(str(query))
@@ -183,6 +184,8 @@ def get_generic(
                 symbol=symbol,
                 precursors=precursors,
                 aliases=aliases,
+                is_species=bool(result["is_species"]),
+                in_reference_proteome=bool(result["in_reference_proteome"]),
             )
 
 
@@ -199,27 +202,45 @@ def get_mirbase_info(
     return dict(data)
 
 
-def write(results: ty.Iterable[GpiEntry], out: ty.IO):
-    out.write("!gpi-version: 1.2\n")
+HEADER = "!gpi-version: 1.2\n"
+
+
+def write(
+    results: ty.Iterable[GpiEntry],
+    out: ty.IO,
+    species: ty.IO | None = None,
+    reference_proteome: ty.IO | None = None,
+):
+    """
+    Write every entry to `out`, and also each species-rank entry to `species`
+    and each reference-proteome entry to `reference_proteome` when given.
+    """
+    for handle in (out, species, reference_proteome):
+        if handle:
+            handle.write(HEADER)
     for result in results:
-        out.write("\t".join(result.writeable()))
-        out.write("\n")
+        line = "\t".join(result.writeable()) + "\n"
+        out.write(line)
+        if species and result.is_species:
+            species.write(line)
+        if reference_proteome and result.in_reference_proteome:
+            reference_proteome.write(line)
 
 
-def load(
-    conn, gpi_filter: GpiFilter = GpiFilter.NONE, **kwargs
-) -> ty.Iterable[GpiEntry]:
+def load(conn, **kwargs) -> ty.Iterable[GpiEntry]:
     precursors = get_mirbase_info(conn, **kwargs)
-    return get_generic(conn, precursors, gpi_filter=gpi_filter, **kwargs)
+    return get_generic(conn, precursors, **kwargs)
 
 
 def export(
-    db_url: str, output: ty.IO, gpi_filter: GpiFilter = GpiFilter.NONE, **kwargs
+    db_url: str,
+    output: ty.IO,
+    species: ty.IO | None = None,
+    reference_proteome: ty.IO | None = None,
 ):
     """
-    Create a GPI file of for all active RNAcentral sequences. This will
-    generate a file formatted for version 1.2.
+    Create the GPI 1.2 files for all active RNAcentral sequences, plus the
+    species-rank and reference-proteome subsets, from one pass over the data.
     """
     with psycopg2.connect(db_url) as conn:
-        results = load(conn, gpi_filter=gpi_filter)
-        write(results, output)
+        write(load(conn), output, species, reference_proteome)
