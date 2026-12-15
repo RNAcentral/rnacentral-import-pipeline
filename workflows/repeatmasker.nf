@@ -55,6 +55,8 @@ process map_taxa {
 }
 
 process find_sequences {
+  maxForks params.repeatmasker.query_max_forks
+
   input:
   tuple val(min), val(max), path(query), path(taxa)
 
