@@ -46,8 +46,10 @@ def parse_condensed_sdrf(path: Union[str, Path]) -> pl.DataFrame:
     feat_value_data = []
     ontology_data = []
 
-    # Every file uses the 7-column layout; one with no ontology anywhere just peaks at 6
+    # Column 2 holds the array design (blank for RNA-seq); some files (e.g. E-GEOD-30352) omit it
     for line in part_parsed:
+        if line[2] in ("characteristic", "factor"):
+            line.insert(1, "")
         exp_name_data.append(line[0])
         assay_name_data.append(line[2])  # remember line[1] will be empty
         feat_class_data.append(line[3])

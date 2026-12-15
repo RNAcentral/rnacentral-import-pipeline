@@ -130,6 +130,25 @@ class TestParseCondensedSdrf(unittest.TestCase):
         finally:
             os.unlink(temp_path)
 
+    def test_layout_without_blank_second_column(self):
+        content = (
+            "E-GEOD-30352\tSRR306817\tcharacteristic\tindividual\tReba\n"
+            "E-GEOD-30352\tSRR306817\tcharacteristic\torganism\tPan paniscus\tNCBITaxon_9597"
+        )
+
+        with tempfile.NamedTemporaryFile(mode="w+", delete=False) as temp_file:
+            temp_file.write(content)
+            temp_path = temp_file.name
+
+        try:
+            result = parse_condensed_sdrf(temp_path)
+            self.assertEqual(result["assay_name"].to_list(), ["SRR306817"] * 2)
+            self.assertEqual(result["feat_type"].to_list(), ["individual", "organism"])
+            self.assertEqual(result["feat_value"].to_list(), ["Reba", "Pan paniscus"])
+            self.assertEqual(result["ontology"].to_list(), [None, "NCBITaxon_9597"])
+        finally:
+            os.unlink(temp_path)
+
     def test_mixed_row_length(self):
         # Test with mixed row lengths (some with ontology, some without)
         content = (
