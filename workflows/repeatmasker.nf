@@ -19,9 +19,44 @@ process build_ranges {
   """
 }
 
+process dfam_tree {
+  container "${params.repeatmasker.container}"
+  containerOptions params.repeatmasker.container_options
+
+  input:
+  val(_flag)
+
+  output:
+  path('dfam-tree.txt')
+
+  when:
+  params.repeatmasker?.run
+
+  script:
+  """
+  famdb.py -i /rna/RepeatMasker/Libraries/famdb lineage -d root > dfam-tree.txt
+  """
+}
+
+process map_taxa {
+  memory 8.GB
+
+  input:
+  path(tree)
+
+  output:
+  path('taxa.tsv')
+
+  script:
+  """
+  psql -v ON_ERROR_STOP=1 -c "COPY (SELECT id, lineage FROM rnc_taxonomy) TO STDOUT" "\$PGDATABASE" > taxonomy.tsv
+  rnac repeatmasker map-taxa taxonomy.tsv $tree taxa.tsv
+  """
+}
+
 process find_sequences {
   input:
-  tuple val(min), val(max), path(query)
+  tuple val(min), val(max), path(query), path(taxa)
 
   output:
   path('sequences/*.fasta'), optional: true
@@ -32,30 +67,35 @@ process find_sequences {
   script:
   """
   psql -v ON_ERROR_STOP=1 -v "min=$min" -v "max=$max" -v "min_len=${params.repeatmasker.min_len}" -f "$query" "\$PGDATABASE" > raw.json
-  mkdir sequences
-  split --lines=${params.repeatmasker.chunk_size} --additional-suffix='.fasta' --filter 'json2fasta - - >> \$FILE' raw.json sequences/seq-
+  rnac repeatmasker split raw.json $taxa ${params.repeatmasker.chunk_size} sequences
   """
 }
 
 process repeatmasker_scan {
-  tag { "$sequences" }
+  tag { "$taxon" }
   container "${params.repeatmasker.container}"
   containerOptions params.repeatmasker.container_options
 
   input:
-  path(sequences)
+  tuple val(taxon), path(parts, stageAs: 'part*.fasta')
 
   output:
-  tuple path(sequences), path("${sequences}.out")
+  tuple path('sequences.fasta'), path('sequences.fasta.out')
 
   script:
   """
-  # -nolow: skip simple/low-complexity repeats, which hit most long RNAs and
-  # are not what the repetitive-region flag is meant to catch.
-  RepeatMasker -engine hmmer -species root -nolow -pa ${params.repeatmasker.cpus} -dir . $sequences
+  cat part*.fasta > sequences.fasta
+  # The taxon's own and ancestral families only: -species would add every descendant's too
+  famdb.py -i /rna/RepeatMasker/Libraries/famdb families $taxon --curated --ancestors --include-class-in-name -f hmm > library.hmm
+  # A taxon without HMMs (root's families are consensus only) is not scanned
+  if grep -q '^NAME' library.hmm; then
+    # -nolow: skip simple/low-complexity repeats, which hit most long RNAs and
+    # are not what the repetitive-region flag is meant to catch.
+    RepeatMasker -engine hmmer -lib library.hmm -nolow -pa ${params.repeatmasker.cpus} -dir . sequences.fasta
+  fi
   # RepeatMasker omits the .out file when a chunk has zero hits; create an empty
   # one so the parser still emits absence rows for every scanned sequence.
-  touch ${sequences}.out
+  touch sequences.fasta.out
   """
 }
 
@@ -104,6 +144,21 @@ process store_results {
     """
 }
 
+// Files of one taxon come from every id range, mostly tiny; scan them in batches of about bytes_per_scan
+def batches(files) {
+  def out = [[]]
+  def size = 0
+  files.each { f ->
+    if (size >= params.repeatmasker.bytes_per_scan) {
+      out << []
+      size = 0
+    }
+    out[-1] << f
+    size += f.size()
+  }
+  return out
+}
+
 workflow repeatmasker {
   take: _flag
   main:
@@ -117,12 +172,18 @@ workflow repeatmasker {
     def result_post_load = file('files/repeatmasker/results-post-load.sql')
     def feature_post_load = file('files/repeatmasker/features-post-load.sql')
 
+    channel.of('ready') | dfam_tree | map_taxa | first | set { taxa }
+
     channel.of('ready') \
       | build_ranges \
       | splitCsv \
       | map { _table, min, max -> [min, max, query] } \
+      | combine(taxa) \
       | find_sequences \
-      | flatMap { seqs -> (seqs instanceof ArrayList) ? seqs : [seqs] } \
+      | flatten \
+      | map { f -> [f.name.tokenize('-')[0], f] } \
+      | groupTuple \
+      | flatMap { taxon, files -> batches(files).collect { batch -> [taxon, batch] } } \
       | repeatmasker_scan \
       | parse_results
 

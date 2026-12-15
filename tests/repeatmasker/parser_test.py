@@ -13,6 +13,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+import io
 import json
 from pathlib import Path
 
@@ -91,3 +92,13 @@ def test_overlapping_hits_are_not_double_counted():
         "URS0000000001_9606", 200, [region(40, 100), region(0, 60), region(10, 20)]
     )
     assert result.repeat_coverage == 0.5
+
+
+def test_ncrna_gene_families_are_not_repeats():
+    out = """\
+   37   19.5  2.4  0.0  URS0000000001_9606     2    83 (205) + 7SLRNA      srpRNA            1    84 (236)   1
+   40   10.0  0.0  0.0  URS0000000001_9606    90   160 (128) + tRNA-Ala    tRNA              1    71    (1)   2
+   52   18.1  0.0  0.0  URS0000000001_9606   200   280   (8) + MIR         SINE/tRNA-Core    1    80   (10)   3
+"""
+    regions = list(parser.parse_out(io.StringIO(out)))
+    assert [r.repeat_class for r in regions] == ["SINE/tRNA-Core"]
