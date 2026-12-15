@@ -38,6 +38,7 @@ RUN curl -OL https://www.repeatmasker.org/RepeatMasker/RepeatMasker-${REPEATMASK
 FROM debian:trixie-slim
 RUN apt update && apt install -y \
     perl \
+    procps \
     python3 \
     python3-h5py \
     hmmer \
