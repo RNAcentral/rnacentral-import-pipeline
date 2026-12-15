@@ -19,7 +19,7 @@ import click
 
 from rnacentral_pipeline.output_format import format_option, is_parquet
 from rnacentral_pipeline.repeatmasker import data as repeatmasker_data
-from rnacentral_pipeline.repeatmasker import parser
+from rnacentral_pipeline.repeatmasker import parser, taxa
 from rnacentral_pipeline.repeatmasker.data import RepeatmaskerWriter
 from rnacentral_pipeline.writers import build
 
@@ -51,3 +51,22 @@ def parse(sequences, repeatmasker_out, output):
         opener = build(RepeatmaskerWriter, out_path)
     with opener as wtr:
         wtr.write(data)
+
+
+@cli.command("map-taxa")
+@click.argument("taxonomy", type=click.Path())
+@click.argument("dfam_tree", type=click.Path())
+@click.argument("output", type=click.Path())
+def map_taxa(taxonomy, dfam_tree, output):
+    """Map each TAXONOMY taxid to its deepest self-or-ancestor in DFAM_TREE."""
+    taxa.write_map(Path(taxonomy), Path(dfam_tree), Path(output))
+
+
+@cli.command("split")
+@click.argument("raw", type=click.Path())
+@click.argument("mapping", type=click.Path())
+@click.argument("chunk_size", type=int)
+@click.argument("output", type=click.Path())
+def split(raw, mapping, chunk_size, output):
+    """Split RAW query results into per-Dfam-taxon FASTA files of CHUNK_SIZE sequences."""
+    taxa.split(Path(raw), Path(mapping), chunk_size, Path(output))

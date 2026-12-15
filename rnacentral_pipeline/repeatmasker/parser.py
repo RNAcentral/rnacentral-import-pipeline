@@ -23,6 +23,9 @@ from rnacentral_pipeline.repeatmasker.data import (
 )
 from rnacentral_pipeline.stopfree.scan import read_fasta_records
 
+# Dfam families of ncRNA genes; an ncRNA matching its own gene family is not a repeat
+RNA_CLASSES = {"rRNA", "scRNA", "snRNA", "srpRNA", "tRNA"}
+
 
 def parse_out(handle: ty.TextIO) -> ty.Iterator[RepeatRegion]:
     """
@@ -34,6 +37,8 @@ def parse_out(handle: ty.TextIO) -> ty.Iterator[RepeatRegion]:
     for raw in handle:
         fields = raw.split()
         if len(fields) < 11 or not fields[0].isdigit():
+            continue
+        if fields[10].split("/")[0] in RNA_CLASSES:
             continue
 
         strand = "-" if fields[8] == "C" else "+"
