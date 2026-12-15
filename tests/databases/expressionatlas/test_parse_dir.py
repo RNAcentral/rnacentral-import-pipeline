@@ -149,3 +149,18 @@ def test_a_directory_without_a_configuration_writes_no_hits(tmp_path, calls):
     hits = parse_dir(tmp_path, directory)
     assert calls == []
     assert hits.height == 0
+
+
+def test_a_baseline_experiment_polars_rejects_writes_no_hits(tmp_path, monkeypatch):
+    # E-MTAB-5423 raised a SchemaError, which stopped the whole import in release 29
+    def reject(*_):
+        raise pl.exceptions.SchemaError("expected `String`, got `bool`")
+
+    monkeypatch.setattr(parser, "parse_baseline", reject)
+    directory = experiment(
+        tmp_path,
+        "E-MTAB-513",
+        "E-MTAB-513-tpms.tsv",
+        "E-MTAB-513.condensed-sdrf.tsv",
+    )
+    assert parse_dir(tmp_path, directory).height == 0

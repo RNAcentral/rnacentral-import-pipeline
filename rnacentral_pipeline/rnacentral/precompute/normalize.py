@@ -119,6 +119,7 @@ def normalize(joined: pl.DataFrame) -> pl.DataFrame:
         "possible_orf",
         "possible_orf_stopfree",
         "possible_orf_tcode",
+        "from_repeat",
     )
 
 

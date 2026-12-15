@@ -45,12 +45,14 @@ process md5 {
   """
   psql -v ON_ERROR_STOP=1 -f "$query" "\$PGDATABASE" > md5.tsv
   head -10 md5.tsv > example.txt
+  # Runs outside the container (container ''), where bgzip may not exist.
   gzip md5.tsv
   cat template.txt > readme.txt
   """
 }
 
 process rfam_annotations {
+  cpus 4
   publishDir "${params.export.ftp.publish}/rfam/", mode: 'copy'
 
   input:
@@ -66,12 +68,13 @@ process rfam_annotations {
   """
   psql -v ON_ERROR_STOP=1 -f "$query" "\$PGDATABASE" > rfam_annotations.tsv
   head rfam_annotations.tsv > example.txt
-  gzip rfam_annotations.tsv
+  bgzip -@ ${task.cpus} rfam_annotations.tsv
   cat template.txt > readme.txt
   """
 }
 
 process rfam_go_matches {
+  cpus 4
   memory params.export.ftp.rfam.go_annotations.memory
   publishDir "${params.export.ftp.publish}/go_annotations/", mode: 'copy'
 
@@ -85,49 +88,25 @@ process rfam_go_matches {
   """
   psql -v ON_ERROR_STOP=1 -f "$query" "\$PGDATABASE" > raw_go.json
   rnac ftp-export rfam-go-annotations raw_go.json rnacentral_rfam_annotations.tsv
-  gzip rnacentral_rfam_annotations.tsv
+  bgzip -@ ${task.cpus} rnacentral_rfam_annotations.tsv
   """
 }
 
+// One pass over the data writes the full GPI file and both subsets.
 process gpi {
+  cpus 4
   memory params.export.ftp.gpi.memory
   publishDir "${params.export.ftp.publish}/gpi/", mode: 'copy'
 
   output:
-  path("rnacentral.gpi*")
+  path("rnacentral*.gpi*")
 
   script:
   """
-  rnac ftp-export gpi rnacentral.gpi
-  gzip -k rnacentral.gpi
-  """
-}
-
-process gpi_species {
-  memory params.export.ftp.gpi.memory
-  publishDir "${params.export.ftp.publish}/gpi/", mode: 'copy'
-
-  output:
-  path("rnacentral.species.gpi*")
-
-  script:
-  """
-  rnac ftp-export gpi --filter species rnacentral.species.gpi
-  gzip -k rnacentral.species.gpi
-  """
-}
-
-process gpi_reference_proteome {
-  memory params.export.ftp.gpi.memory
-  publishDir "${params.export.ftp.publish}/gpi/", mode: 'copy'
-
-  output:
-  path("rnacentral.reference_proteome.gpi*")
-
-  script:
-  """
-  rnac ftp-export gpi --filter reference-proteome rnacentral.reference_proteome.gpi
-  gzip -k rnacentral.reference_proteome.gpi
+  rnac ftp-export gpi rnacentral.gpi rnacentral.species.gpi rnacentral.reference_proteome.gpi
+  for f in rnacentral.gpi rnacentral.species.gpi rnacentral.reference_proteome.gpi; do
+    bgzip -@ ${task.cpus} -k \$f
+  done
   """
 }
 
@@ -149,8 +128,6 @@ workflow ftp {
     rfam_annotations(rfam_annotation_query, rfam_readme)
 
     gpi()
-    gpi_species()
-    gpi_reference_proteome()
     id_mapping()
     export_coordinates()
     ensembl_export()
@@ -163,8 +140,6 @@ workflow ftp {
         rfam_go_matches.out,
         rfam_annotations.out[0],
         gpi.out,
-        gpi_species.out,
-        gpi_reference_proteome.out,
         id_mapping.out,
         export_coordinates.out,
         ensembl_export.out,

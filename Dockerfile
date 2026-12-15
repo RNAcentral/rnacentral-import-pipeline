@@ -110,6 +110,11 @@ RUN mkdir blat_suite && \
     wget -q https://hgdownload.soe.ucsc.edu/admin/exe/linux.x86_64/faToTwoBit -O blat_suite/faToTwoBit && \
     chmod +x blat_suite/blat blat_suite/faToTwoBit
 
+# Install minimap2 (pre-compiled), which maps the sequences too long for blat
+RUN wget -q https://github.com/lh3/minimap2/releases/download/v2.28/minimap2-2.28_x64-linux.tar.bz2 && \
+    tar -jxf minimap2-2.28_x64-linux.tar.bz2 && \
+    rm minimap2-2.28_x64-linux.tar.bz2
+
 # Install seqkit (pre-compiled)
 RUN mkdir seqkit && \
     cd seqkit && \
@@ -156,6 +161,7 @@ ENV PERL5LIB="$BIOEASELDIR:$RIBODIR:$EPNOPTDIR:$EPNOFILEDIR:$EPNTESTDIR:$PERL5LI
 
 ENV PATH="$RNA/infernal-${INFERNAL_VERSION}/bin:$PATH"
 ENV PATH="$RNA/blat_suite:$PATH"
+ENV PATH="$RNA/minimap2-2.28_x64-linux:$PATH"
 ENV PATH="$RNA/seqkit:$PATH"
 ENV PATH="$RNACENTRAL_IMPORT_PIPELINE/bin:$PATH"
 ENV PATH="$RNA/venv/bin:$PATH"

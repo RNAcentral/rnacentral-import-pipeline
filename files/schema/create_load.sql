@@ -382,6 +382,23 @@ CREATE UNLOGGED TABLE load_stopfree (
   is_protein_coding bool
 );
 
+DROP TABLE IF EXISTS load_repeatmasker;
+CREATE UNLOGGED TABLE load_repeatmasker (
+  urs_taxid TEXT not null,
+  has_repeats bool not null,
+  repeat_coverage float not null,
+  repeat_count integer not null
+);
+
+DROP TABLE IF EXISTS load_repeatmasker_features;
+CREATE UNLOGGED TABLE load_repeatmasker_features (
+  urs TEXT NOT NULL,
+  taxid int not null,
+  start_index int not null,
+  stop_index int not null,
+  metadata jsonb not null
+);
+
 DROP TABLE IF EXISTS load_cpat_orfs;
 CREATE UNLOGGED TABLE load_cpat_orfs (
   urs TEXT NOT NULL,

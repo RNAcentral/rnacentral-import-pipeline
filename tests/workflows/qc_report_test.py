@@ -169,8 +169,13 @@ def test_analyze_snapshot_does_not_need_the_run_start_variable():
     """
     text = (QC_SQL_DIR / "analyze.sql").read_text()
     assert required_vars(text, {"snapshot"}) == set()
-    # The reporting run takes the other branch, which does need run_start.
-    assert required_vars(text, set()) == {"run_start"}
+    assert required_vars(text, set()) == set()
+
+
+def test_analyze_qc_counts_from_the_first_attempt_after_resume(qc_nf):
+    # -resume resets workflow.start and reruns uncached tasks, zeroing every analysis already done
+    assert "cache false" not in blocks(qc_nf, PROCESS_RE)["qc_analyze_before"]
+    assert "run_start" not in passed_vars(qc_nf, "qc_analyze_after")
 
 
 def test_qc_reports_ensembl_like_any_other_database(qc_nf):

@@ -75,7 +75,8 @@ process fetch_lookup {
 
 process parse_tsvs {
   memory { 2.GB * task.attempt }
-  errorStrategy { task.exitStatus in 137..140 ? 'retry' : 'terminate' }
+  // SLURM memory kills report no exit status, so retry on the attempt count
+  errorStrategy { task.attempt <= 5 ? 'retry' : 'terminate' }
   maxRetries 5
   cpus 4
 

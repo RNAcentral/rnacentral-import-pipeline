@@ -15,15 +15,15 @@ process build_id_mapping_chunk {
   """
   set -euo pipefail
 
-  export PYTHONIOENCODING=utf8
-  # -q matters: without it psql echoes a "SET" command tag to stdout for each
-  # SET in the query file, and those land in the JSON the next step parses.
-  psql -q -v ON_ERROR_STOP=1 -v chunk=${chunk} -f "$query" "\$PGDATABASE" > raw_${name}.json
-  rnac ftp-export id-mapping raw_${name}.json - | sort -T . -u > chunk_${name}.tsv
+  # The query writes the final TSV rows itself. -q matters: without it psql
+  # echoes a "SET" command tag to stdout for each SET in the query file, and
+  # those would land in the TSV.
+  psql -q -v ON_ERROR_STOP=1 -v chunk=${chunk} -f "$query" "\$PGDATABASE" | sort -T . -u > chunk_${name}.tsv
   """
 }
 
 process merge_id_mapping {
+  cpus 4
   publishDir "${params.export.ftp.publish}/id_mapping/", mode: 'copy'
 
   input:
@@ -41,7 +41,7 @@ process merge_id_mapping {
 
   sort -T . -m -u chunk*.tsv > id_mapping.tsv
   head id_mapping.tsv > example.txt
-  gzip id_mapping.tsv
+  bgzip -@ ${task.cpus} id_mapping.tsv
   cat template.txt > readme.txt
   """
 }
