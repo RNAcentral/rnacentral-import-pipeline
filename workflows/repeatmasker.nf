@@ -56,6 +56,10 @@ process map_taxa {
 
 process find_sequences {
   maxForks params.repeatmasker.query_max_forks
+  // split holds a whole id range in memory; ranges of long sequences need more
+  memory { 4.GB * task.attempt }
+  errorStrategy 'retry'
+  maxRetries 2
 
   input:
   tuple val(min), val(max), path(query), path(taxa)
