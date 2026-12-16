@@ -16,7 +16,6 @@ pub struct RawAccession {
     common_name: Option<String>,
     database: String,
     external_id: String,
-    function: Option<String>,
     gene_synonyms: Option<String>,
     gene: Option<String>,
     locus_tag: Option<String>,
@@ -30,7 +29,6 @@ pub struct RawAccession {
     standard_name: Option<String>,
     tax_string: Option<String>,
     authors: Option<String>,
-    journal: Option<String>,
     pub_title: Option<String>,
     pub_id: Option<u64>,
     pubmed_id: Option<String>,
@@ -52,7 +50,6 @@ pub struct AccessionVec {
     species: HashSet<String>,
     organelles: HashSet<String>,
     tax_strings: HashSet<String>,
-    functions: HashSet<String>,
     genes: HashSet<String>,
     gene_synonyms: HashSet<String>,
     common_name: HashSet<String>,
@@ -79,7 +76,6 @@ impl AccessionVec {
 #[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReferenceVec {
     authors: HashSet<String>,
-    journals: HashSet<String>,
     pub_titles: HashSet<String>,
     pub_ids: HashSet<u64>,
     pubmed_ids: HashSet<String>,
@@ -90,7 +86,6 @@ pub struct ReferenceVec {
 //     fn default() -> Self {
 //         Self {
 //             authors: HashSet::new(),
-//             journals: HashSet::new(),
 //             pub_titles: HashSet::new(),
 //             pub_ids: HashSet::new(),
 //             pubmed_ids: HashSet::new(),
@@ -105,7 +100,6 @@ pub struct ReferenceVec {
 //             species: HashSet::new(),
 //             organelles: HashSet::new(),
 //             tax_strings: HashSet::new(),
-//             functions: HashSet::new(),
 //             genes: HashSet::new(),
 //             gene_synonyms: HashSet::new(),
 //             common_name: HashSet::new(),
@@ -145,7 +139,6 @@ impl FromIterator<RawAccession> for AccessionVec {
         for i in iter {
             insert(&mut a.species, i.species);
             insert(&mut a.tax_strings, i.tax_string);
-            insert(&mut a.functions, i.function);
             insert(&mut a.organelles, i.organelle.map(|s| s.to_lowercase()));
             insert(&mut a.genes, i.gene);
             insert(&mut a.common_name, i.common_name.map(|s| s.to_lowercase()));
@@ -185,7 +178,6 @@ impl FromIterator<RawAccession> for ReferenceVec {
                 },
             }
 
-            insert(&mut value.journals, i.journal);
             insert(&mut value.pub_titles, i.pub_title);
             insert(&mut value.pubmed_ids, i.pubmed_id);
             insert(&mut value.dois, i.doi);

@@ -35,7 +35,6 @@ use super::{
     basic::Basic,
     crs::Crs,
     editing_events::EditingEvent,
-    feedback::Feedback,
     go_annotation::GoAnnotation,
     go_flow_annotations::GoFlowLLMAnnotation,
     interacting_protein::InteractingProtein,
@@ -88,7 +87,6 @@ pub enum Error {
 pub enum FileTypes {
     Base,
     Crs,
-    Feedback,
     GoAnnotations,
     InteractingProteins,
     InteractingRnas,
@@ -108,7 +106,6 @@ pub enum FileTypes {
 pub struct FileJoiner<'de> {
     basic: StreamDeserializer<'de, IoRead<BufReader<File>>, Grouped<Basic>>,
     crs: StreamDeserializer<'de, IoRead<BufReader<File>>, Grouped<Crs>>,
-    feedback: StreamDeserializer<'de, IoRead<BufReader<File>>, Grouped<Feedback>>,
     go_annotations: StreamDeserializer<'de, IoRead<BufReader<File>>, Grouped<GoAnnotation>>,
     interacting_proteins:
         StreamDeserializer<'de, IoRead<BufReader<File>>, Grouped<InteractingProtein>>,
@@ -198,7 +195,6 @@ impl FileJoinerBuilder {
     pub fn build<'de>(&self) -> Result<FileJoiner<'de>, Error> {
         let basic = self.iterator_for(FileTypes::Base)?;
         let crs = self.iterator_for(FileTypes::Crs)?;
-        let feedback = self.iterator_for(FileTypes::Feedback)?;
         let go_annotations = self.iterator_for(FileTypes::GoAnnotations)?;
         let interacting_proteins = self.iterator_for(FileTypes::InteractingProteins)?;
         let interacting_rnas = self.iterator_for(FileTypes::InteractingRnas)?;
@@ -217,7 +213,6 @@ impl FileJoinerBuilder {
         Ok(FileJoiner {
             basic,
             crs,
-            feedback,
             go_annotations,
             interacting_proteins,
             interacting_rnas,
@@ -243,7 +238,6 @@ impl<'de> Iterator for FileJoiner<'de> {
         let current = (
             self.basic.next(),
             self.crs.next(),
-            self.feedback.next(),
             self.go_annotations.next(),
             self.interacting_proteins.next(),
             self.interacting_rnas.next(),
@@ -276,7 +270,6 @@ impl<'de> Iterator for FileJoiner<'de> {
                 None,
                 None,
                 None,
-                None,
             ) => None,
             (
                 Some(Ok(Required {
@@ -289,58 +282,54 @@ impl<'de> Iterator for FileJoiner<'de> {
                 })),
                 Some(Ok(Multiple {
                     id: id3,
-                    data: feedback,
-                })),
-                Some(Ok(Multiple {
-                    id: id4,
                     data: go_annotations,
                 })),
                 Some(Ok(Multiple {
-                    id: id5,
+                    id: id4,
                     data: interacting_proteins,
                 })),
                 Some(Ok(Multiple {
-                    id: id6,
+                    id: id5,
                     data: interacting_rnas,
                 })),
                 Some(Ok(Multiple {
-                    id: id7,
+                    id: id6,
                     data: orfs,
                 })),
                 Some(Ok(Required {
-                    id: id8,
+                    id: id7,
                     data: precompute,
                 })),
                 Some(Ok(Optional {
-                    id: id9,
+                    id: id8,
                     data: qa_status,
                 })),
                 Some(Ok(Optional {
-                    id: id10,
+                    id: id9,
                     data: r2dt,
                 })),
                 Some(Ok(Optional {
-                    id: id16,
+                    id: id15,
                     data: repeatmasker,
                 })),
                 Some(Ok(Multiple {
-                    id: id11,
+                    id: id10,
                     data: rfam_hits,
                 })),
                 Some(Ok(Optional {
-                    id: id12,
+                    id: id11,
                     data: publication_counts,
                 })),
                 Some(Ok(Multiple {
-                    id: id13,
+                    id: id12,
                     data: lit_summ,
                 })),
                 Some(Ok(Multiple {
-                    id: id14,
+                    id: id13,
                     data: editing_events,
                 })),
                 Some(Ok(Multiple {
-                    id: id15,
+                    id: id14,
                     data: goflow_llm_annotations,
                 })),
             ) => {
@@ -358,11 +347,10 @@ impl<'de> Iterator for FileJoiner<'de> {
                     || id1 != id13
                     || id1 != id14
                     || id1 != id15
-                    || id1 != id16
                 {
                     return Some(Err(Error::OutofSyncData(vec![
                         id1, id2, id3, id4, id5, id6, id7, id8, id9, id10, id11, id12, id13, id14,
-                        id15, id16,
+                        id15,
                     ])));
                 }
 
@@ -378,7 +366,6 @@ impl<'de> Iterator for FileJoiner<'de> {
                     .precompute(precompute)
                     .qa_status(qa_status)
                     .crs(crs)
-                    .feedback(feedback)
                     .go_annotations(go_annotations)
                     .interacting_proteins(interacting_proteins)
                     .interacting_rnas(interacting_rnas)
@@ -506,7 +493,7 @@ mod tests {
     fn files_that_disagree_on_the_id_are_reported_as_out_of_sync() {
         let dir = tempfile::tempdir().unwrap();
         let err = first(write_files(dir.path(), 1, 2, "SO:0000655")).unwrap_err();
-        assert!(matches!(err, Error::OutofSyncData(ids) if ids[0] == 1 && ids[7] == 2));
+        assert!(matches!(err, Error::OutofSyncData(ids) if ids[0] == 1 && ids[6] == 2));
     }
 
     #[test]
