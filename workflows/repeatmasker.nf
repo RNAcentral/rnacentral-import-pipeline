@@ -81,6 +81,11 @@ process repeatmasker_scan {
   tag { "$taxon" }
   container "${params.repeatmasker.container}"
   containerOptions params.repeatmasker.container_options
+  // nhmmscan on long sequences against large libraries (e.g. mammals) outgrows the 1 GB default.
+  // A chunk that still fails is dropped: with no result rows, its sequences are rescanned next run.
+  memory { 8.GB * task.attempt }
+  errorStrategy { task.attempt <= 2 ? 'retry' : 'ignore' }
+  maxRetries 2
 
   input:
   tuple val(taxon), path(parts, stageAs: 'part*.fasta')
