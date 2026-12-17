@@ -1,0 +1,4 @@
+#!/bin/bash
+# nhmmscan --cut_ga rejects a whole library if one model lacks a GA line, so drop those models.
+awk '{rec = rec $0 "\n"} /^GA /{ga = 1} /^\/\//{if (ga) printf "%s", rec; else dropped++; rec = ""; ga = 0}
+  END {if (dropped) printf "dropped %d HMMs without GA thresholds\n", dropped > "/dev/stderr"}'

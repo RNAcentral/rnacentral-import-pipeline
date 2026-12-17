@@ -97,7 +97,7 @@ process repeatmasker_scan {
   """
   cat part*.fasta > sequences.fasta
   # The taxon's own and ancestral families only: -species would add every descendant's too
-  famdb.py -i /rna/RepeatMasker/Libraries/famdb families $taxon --curated --ancestors --include-class-in-name -f hmm > library.hmm
+  famdb.py -i /rna/RepeatMasker/Libraries/famdb families $taxon --curated --ancestors --include-class-in-name -f hmm | hmm-with-ga > library.hmm
   # A taxon without HMMs (root's families are consensus only) is not scanned
   if grep -q '^NAME' library.hmm; then
     # -nolow: skip simple/low-complexity repeats, which hit most long RNAs and
