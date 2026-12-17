@@ -33,9 +33,9 @@ def test_counts_are_formatted_with_thousands_separators(monkeypatch):
     patch_cursor(
         monkeypatch,
         {
-            "select count(*) from rna": 1234567,
+            "select count(distinct urs) from rnc_rna_precomputed where is_active": 1234567,
             "select count(*) from xref where deleted = 'N'": 89,
-            "select count(*) from rnc_database": 1000,
+            "select count(*) from rnc_database where alive = 'Y'": 1000,
         },
     )
     assert release_note.unique_sequences("db") == "1,234,567"
@@ -51,9 +51,9 @@ def test_write_fills_the_template(monkeypatch):
     patch_cursor(
         monkeypatch,
         {
-            "select count(*) from rna": 10,
+            "select count(distinct urs) from rnc_rna_precomputed where is_active": 10,
             "select count(*) from xref where deleted = 'N'": 20,
-            "select count(*) from rnc_database": 30,
+            "select count(*) from rnc_database where alive = 'Y'": 30,
         },
     )
     out = io.StringIO()
