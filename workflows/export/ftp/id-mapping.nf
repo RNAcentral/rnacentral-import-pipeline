@@ -47,19 +47,21 @@ process merge_id_mapping {
 }
 
 process database_mapping {
+  cpus 4
   publishDir "${params.export.ftp.publish}/id_mapping/database_mappings/", mode: 'copy'
 
   input:
   path('id_mapping.tsv.gz')
 
   output:
-  path('*.tsv')
+  path('*.tsv.gz')
 
   script:
   """
   set -euo pipefail
 
   zcat id_mapping.tsv.gz | awk '{ print >> (tolower(\$2) ".tsv") }'
+  bgzip -@ ${task.cpus} *.tsv
   """
 }
 
