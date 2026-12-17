@@ -181,6 +181,28 @@ process index_gff3 {
   """
 }
 
+process coordinates_example {
+  publishDir "${params.export.ftp.publish}/genome_coordinates/", mode: 'copy'
+  time '5m'
+  memory '256 MB'
+
+  input:
+  path(files)
+
+  output:
+  path('example.txt')
+
+  script:
+  """
+  set -euo pipefail
+
+  for f in $files; do
+    echo "==> \$f <=="
+    zcat \$f | head || true
+  done > example.txt
+  """
+}
+
 workflow export_coordinates {
   main:
   channel.fromPath('files/ftp-export/genome_coordinates/known-coordinates.sql') | set { known }
@@ -207,6 +229,12 @@ workflow export_coordinates {
   | set { mrna_gff3 }
 
   generate_gff3.out | generate_gff3_for_igv | mix(mrna_gff3) | index_gff3
+
+  generate_bed.out.map { _a, bed -> bed } \
+  | mix(generate_gff3.out.map { _a, _s, gff3 -> gff3 }) \
+  | filter { f -> f.name.startsWith('homo_sapiens.') } \
+  | collect(sort: true) \
+  | coordinates_example
 
   emit: generate_bed.out.mix(generate_gff3.out, index_gff3.out)
 }

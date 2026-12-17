@@ -32,11 +32,32 @@ process process_chunk {
   tuple val(min), val(max), file(raw), path(schema)
 
   output:
-  path("ensembl-xref-$min-${max}.json"), optional: true
+  path("ensembl-xref-$min-${max}.json.gz"), optional: true
 
   script:
   """
   rnac ftp-export ensembl --schema=$schema $raw ensembl-xref-$min-${max}.json
+  # No file is written when a chunk has no valid records.
+  [ ! -e ensembl-xref-$min-${max}.json ] || bgzip ensembl-xref-$min-${max}.json
+  """
+}
+
+process ensembl_example {
+  publishDir "${params.export.ftp.publish}/json/", mode: 'copy'
+  memory '4 GB'
+
+  input:
+  path(json)
+  path('template.txt')
+
+  output:
+  path('example.txt')
+  path('readme.txt')
+
+  script:
+  """
+  zcat $json | python3 -c 'import json, sys; json.dump([e for e in json.load(sys.stdin) if e["xrefs"]][:2], sys.stdout, indent=2)' > example.txt
+  cat template.txt > readme.txt
   """
 }
 
@@ -53,5 +74,7 @@ workflow ensembl_export {
   | combine(schema) \
   | process_chunk
 
-  emit: process_chunk.out
+  ensembl_example(process_chunk.out.first(), channel.fromPath('files/ftp-export/ensembl/readme.txt'))
+
+  emit: process_chunk.out.mix(ensembl_example.out[0])
 }

@@ -80,15 +80,20 @@ process rfam_go_matches {
 
   input:
   path(query)
+  path('template.txt')
 
   output:
   path("rnacentral_rfam_annotations.tsv.gz")
+  path("example.txt")
+  path("readme.txt")
 
   script:
   """
   psql -v ON_ERROR_STOP=1 -f "$query" "\$PGDATABASE" > raw_go.json
   rnac ftp-export rfam-go-annotations raw_go.json rnacentral_rfam_annotations.tsv
+  head rnacentral_rfam_annotations.tsv > example.txt
   bgzip -@ ${task.cpus} rnacentral_rfam_annotations.tsv
+  cat template.txt > readme.txt
   """
 }
 
@@ -98,15 +103,22 @@ process gpi {
   memory params.export.ftp.gpi.memory
   publishDir "${params.export.ftp.publish}/gpi/", mode: 'copy'
 
+  input:
+  path('template.txt')
+
   output:
-  path("rnacentral*.gpi*")
+  path("rnacentral*.gpi.gz")
+  path("example.txt")
+  path("readme.txt")
 
   script:
   """
   rnac ftp-export gpi rnacentral.gpi rnacentral.species.gpi rnacentral.reference_proteome.gpi
+  head rnacentral.gpi > example.txt
   for f in rnacentral.gpi rnacentral.species.gpi rnacentral.reference_proteome.gpi; do
-    bgzip -@ ${task.cpus} -k \$f
+    bgzip -@ ${task.cpus} \$f
   done
+  cat template.txt > readme.txt
   """
 }
 
@@ -121,13 +133,16 @@ workflow ftp {
     md5(md5_query, md5_template)
 
     channel.fromPath('files/ftp-export/release_note.txt') | release_note
-    channel.fromPath('files/ftp-export/go_annotations/rnacentral_rfam_annotations.sql') | rfam_go_matches
+    rfam_go_matches(
+      channel.fromPath('files/ftp-export/go_annotations/rnacentral_rfam_annotations.sql'),
+      channel.fromPath('files/ftp-export/go_annotations/readme.txt'),
+    )
 
     channel.fromPath('files/ftp-export/rfam/rfam-annotations.sql') | set { rfam_annotation_query }
     channel.fromPath('files/ftp-export/rfam/readme.txt') | set { rfam_readme }
     rfam_annotations(rfam_annotation_query, rfam_readme)
 
-    gpi()
+    gpi(channel.fromPath('files/ftp-export/gpi/readme.txt'))
     id_mapping()
     export_coordinates()
     ensembl_export()
@@ -137,9 +152,9 @@ workflow ftp {
     done = md5.out[0]
       .mix(
         release_note.out,
-        rfam_go_matches.out,
+        rfam_go_matches.out[0],
         rfam_annotations.out[0],
-        gpi.out,
+        gpi.out[0],
         id_mapping.out,
         export_coordinates.out,
         ensembl_export.out,
