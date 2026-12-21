@@ -15,8 +15,9 @@ limitations under the License.
 
 # Shared decoder for the active-sequence dump (files/ftp-export/sequences/active.sql).
 # The dump is `COPY (...) TO STDOUT`, whose text format doubles backslashes, so a
-# strict json.loads sometimes fails. Both the FASTA export (bin/json2fasta.py) and
-# the parquet export (parquet.py) parse the dump through here so they can never drift.
+# strict json.loads sometimes fails. The parquet export (parquet.py) parses the dump
+# through here; the FASTA export uses the Rust json2fasta, which undoes the same
+# doubling (utils/json2fasta/src/main.rs, `slow`).
 
 import json
 import logging
@@ -59,7 +60,9 @@ if __name__ == "__main__":
     # ponytail: covers the strict line and the COPY backslash-doubling fallback.
     entries = list(parse(io.StringIO('{"id": "a", "sequence": "ACGT"}\n')))
     assert entries == [{"id": "a", "sequence": "ACGT"}], entries
-    doubled = list(parse(io.StringIO('{"id": "b", "description": "x\\\\ny", "sequence": "AC"}\n')))
+    doubled = list(
+        parse(io.StringIO('{"id": "b", "description": "x\\\\ny", "sequence": "AC"}\n'))
+    )
     assert doubled[0]["description"] == "x\\ny", doubled
 
     # per-line streaming: each valid line yields immediately, no cross-line buffering

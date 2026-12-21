@@ -2,7 +2,9 @@ include { circatlas } from './databases/circatlas'
 include { circpedia } from './databases/circpedia'
 include { crw } from './databases/crw'
 include { ena } from './databases/ena'
+include { ena_coding } from './databases/ena_coding'
 include { ensembl } from './databases/ensembl'
+include { ensembl_mrna } from './databases/ensembl_mrna'
 include { evlncrnas } from './databases/evlncrnas'
 include { expressionatlas } from './databases/expressionatlas'
 include { five_s_rrnadb } from './databases/5srrnadb'
@@ -29,12 +31,15 @@ include { pombase } from './databases/pombase'
 include { psicquic } from './databases/psicquic'
 include { quickgo } from './databases/quickgo'
 include { refseq } from './databases/refseq'
+include { regulondb } from './databases/regulondb'
 include { rfam } from './databases/rfam'
 include { rgd } from './databases/rgd'
 include { ribovision } from './databases/ribovision'
 include { sgd } from './databases/sgd'
+include { sgd_coding } from './databases/sgd_coding'
 include { silva } from './databases/silva'
 include { snodb } from './databases/snodb'
+include { snopy } from './databases/snopy'
 include { snorna_database } from './databases/snorna_database'
 include { tarbase } from './databases/tarbase'
 include { tmrna } from './databases/tmrna'
@@ -52,7 +57,9 @@ process build_context {
 
   script:
   """
-  wget ftp://ftp.ncbi.nlm.nih.gov/pub/taxonomy/new_taxdump/new_taxdump.tar.gz
+  wget https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/new_taxdump/new_taxdump.tar.gz
+  wget https://ftp.ncbi.nih.gov/pub/taxonomy/new_taxdump/new_taxdump.tar.gz.md5
+  md5sum -c new_taxdump.tar.gz.md5
   tar xvf new_taxdump.tar.gz
   mkdir taxdump
   mv *.dmp taxdump
@@ -77,7 +84,9 @@ workflow parse_databases {
       crw(),
       five_s_rrnadb(),
       ena(),
-      ensembl(),
+      ena_coding(),
+      ensembl(context),
+      ensembl_mrna(context),
       evlncrnas(),
       expressionatlas(),
       flybase(),
@@ -103,13 +112,16 @@ workflow parse_databases {
       psicquic(),
       quickgo(),
       refseq(),
+      regulondb(),
       rfam(),
       rgd(),
       ribovision(),
       ribocentre(),
       sgd(),
+      sgd_coding(),
       silva(context),
       snodb(),
+      snopy(),
       snorna_database(),
       tarbase(),
       tmrna(),

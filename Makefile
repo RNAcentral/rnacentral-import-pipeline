@@ -4,26 +4,20 @@ tag=$(pytag)-latest
 sif=$(tag).sif
 docker=$(image):$(tag)
 
+# A rebuild hard-links target/release to the file already in bin, which mv refuses
 rust:
 	cargo build --release
-	mv -f target/release/json2fasta bin
-	mv -f target/release/split-ena bin
-	mv -f target/release/precompute bin
-	mv -f target/release/search-export bin
-	mv -f target/release/ftp-export bin
-	mv -f target/release/json2dfasta bin
-	# For local Python extension development, run: cd utils/genes-preprocessing && maturin develop
-	@echo "Note: genes-preprocessing wheel is built in Docker (rust-utils container)"
-	@echo "For local dev, run: cd utils/genes-preprocessing && maturin develop"
+	rm -f bin/json2fasta && cp target/release/json2fasta bin
+	rm -f bin/split-ena && cp target/release/split-ena bin
+	rm -f bin/search-export && cp target/release/search-export bin
+	rm -f bin/ftp-export && cp target/release/ftp-export bin
 
 
 clean:
 	rm bin/json2fasta
 	rm bin/split-ena
-	rm bin/precompute
 	rm bin/search-export
 	rm bin/ftp-export
-	rm bin/json2dfasta
 	cargo clean
 
 docker: Dockerfile

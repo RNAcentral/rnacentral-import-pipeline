@@ -3,6 +3,10 @@
 nextflow.enable.dsl = 2
 
 process setup {
+  // Read species.json from /nfs, which only a datamover node sees, instead of the flaky FTP.
+  queue 'datamover'
+  containerOptions "${params.common_container} --bind /nfs:/nfs"
+
   input:
   val(_flag)
   path(query)
@@ -14,8 +18,8 @@ process setup {
 
   script:
   """
-  rnac genome-mapping update-assemblies
-  psql -v ON_ERROR_STOP=1 -f "$query" "\$PGDATABASE" > species.csv
+  psql -v ON_ERROR_STOP=1 -f "$query" "\$PGDATABASE" > assemblies.csv
+  rnac genome-mapping remote-files --location '${params.databases.ensembl.nfs_path}/species.json' assemblies.csv species.csv
   """
 }
 
@@ -25,12 +29,14 @@ process fetch_unmapped_sequences {
   memory '10GB'
 
   input:
-  tuple val(species), val(assembly_id), val(taxid), val(division), path(possible_query), path(mapped_query), path(query)
+  tuple val(species), val(assembly_id), val(taxid), val(_genome_url), val(_gff_url), path(possible_query), path(mapped_query), path(query)
 
   output:
-  tuple val(species), path('parts/*.fasta')
+  tuple val(species), path('parts/*.fasta'), emit: chunks
+  tuple val(species), path('long.fasta'), emit: long
 
   script:
+  def blat_max = params.genome_mapping.blat.max_length
   """
   set -euo pipefail
 
@@ -54,15 +60,21 @@ process fetch_unmapped_sequences {
   if [[ -s urs-to-compute ]]; then
     psql -q -v ON_ERROR_STOP=1 -f "$query" "\$PGDATABASE" > raw.json
     json2fasta raw.json rnacentral.fasta
-    seqkit shuffle --two-pass rnacentral.fasta > shuffled.fasta
-
-    split-sequences \
-      --max-nucleotides ${params.genome_mapping.fetch_unmapped_sequences.nucleotides_per_chunk} \
-      --max-sequences ${params.genome_mapping.fetch_unmapped_sequences.sequences_per_chunk} \
-        shuffled.fasta parts
+    # Long, repeat-rich sequences take blat days per chunk; minimap2 maps them in seconds
+    seqkit seq -M ${blat_max} rnacentral.fasta > short.fasta
+    seqkit seq -m ${blat_max + 1} rnacentral.fasta > long.fasta
+    # seqkit shuffle exits 255 on an empty file
+    if [[ -s short.fasta ]]; then
+      seqkit shuffle --two-pass short.fasta > shuffled.fasta
+      split-sequences \
+        --max-nucleotides ${params.genome_mapping.fetch_unmapped_sequences.nucleotides_per_chunk} \
+        --max-sequences ${params.genome_mapping.fetch_unmapped_sequences.sequences_per_chunk} \
+          shuffled.fasta parts
+    fi
   else
-    touch parts/empty.fasta
+    touch long.fasta
   fi
+  ls parts/*.fasta > /dev/null 2>&1 || touch parts/empty.fasta
   """
 }
 
@@ -70,28 +82,23 @@ process get_browser_coordinates {
   tag { species }
   memory { params.genome_mapping.download_genome.directives.memory }
   publishDir "${params.export.ftp.publish}/.genome-browser-dev", mode: 'copy'
+  // /nfs mirrors the Ensembl FTP and only a datamover node sees it.
+  queue 'datamover'
+  containerOptions "${params.common_container} --bind /nfs:/nfs"
   errorStrategy 'ignore'
 
   input:
-  tuple val(species), val(assembly), val(taxid), val(division)
+  tuple val(species), val(assembly), val(taxid), val(_genome_url), val(gff_url)
 
   output:
   path("${species}.${assembly}.ensembl.gff3.gz"), optional: true
 
   script:
+  def gff_path = gff_url.replace(params.databases.ensembl.ftp_url, params.databases.ensembl.nfs_path)
   """
   set -o pipefail
 
-  status=0
-  rnac genome-mapping url-for --kind="gff3" --host=$division $species $assembly url.txt || status=\$?
-  if [[ "\$status" -eq 3 ]]; then
-    exit 0
-  elif [[ "\$status" -ne 0 ]]; then
-    exit "\$status"
-  fi
-
-  wget -O ${species}.${assembly}.gff3.gz "\$(cat url.txt)"
-  gzip -d "${species}.${assembly}.gff3.gz"
+  gzip -dc '${gff_path}' > "${species}.${assembly}.gff3"
 
   (grep "^#" "${species}.${assembly}.gff3"; grep -v "^#" "${species}.${assembly}.gff3" |\
     sort -T . -t"`printf '\\t'`" -k1,1 -k4,4n) |\
@@ -118,31 +125,37 @@ process index_gff3 {
 process download_genome {
   tag { species }
   memory { params.genome_mapping.download_genome.directives.memory }
+  // /nfs mirrors the Ensembl FTP and only a datamover node sees it.
+  queue 'datamover'
+  containerOptions "${params.common_container} --bind /nfs:/nfs"
   errorStrategy 'ignore'
 
   input:
-  tuple val(species), val(assembly), val(taxid), val(division)
+  tuple val(species), val(assembly), val(taxid), val(genome_url), val(gff_url)
 
   output:
   tuple val(species), val(assembly), path("${species}.${assembly}.fa"), optional: true
 
   script:
+  def genome_path = genome_url.replace(params.databases.ensembl.ftp_url, params.databases.ensembl.nfs_path)
+  def gff_path = gff_url.replace(params.databases.ensembl.ftp_url, params.databases.ensembl.nfs_path)
   """
   set -o pipefail
 
   psql -c "UPDATE ensembl_assembly SET selected_genome=false WHERE assembly_id='${assembly}';" \$PGDATABASE
 
-  status=0
-  rnac genome-mapping url-for --host=$division $species $assembly url.txt || status=\$?
-  if [[ "\$status" -eq 3 ]]; then
-    exit 0
-  elif [[ "\$status" -ne 0 ]]; then
-    exit "\$status"
+  # The genome is BGZF, which gzip reads as ordinary multi-member gzip.
+  gzip -dc '${genome_path}' > genome.fa
+
+  # The genome holds alt haplotypes and patches; the geneset's sequence-regions are the primary assembly.
+  zgrep '^##sequence-region' '${gff_path}' | awk '{ print \$2 }' > primary.names || true
+  if [[ -s primary.names ]]; then
+    samtools faidx genome.fa
+    samtools faidx -r primary.names genome.fa > ${species}.${assembly}.fa
+    rm genome.fa genome.fa.fai
+  else
+    mv genome.fa ${species}.${assembly}.fa
   fi
-
-  wget -O ${species}.${assembly}.fa.gz "\$(cat url.txt)"
-
-  gzip -d ${species}.${assembly}.fa.gz
   """
 }
 
@@ -247,6 +260,36 @@ process blat {
   """
 }
 
+process minimap2 {
+  tag { species }
+  // Barley peaked at 35GB; SLURM kills reach Nextflow with no exit status, so retry on attempt
+  memory { 48.GB * task.attempt }
+  cpus 8
+  errorStrategy { task.attempt <= 2 ? 'retry' : 'ignore' }
+  maxRetries 2
+
+  input:
+  tuple val(species), val(assembly), path(genome), path(sequences)
+
+  output:
+  tuple val(species), path('selected.json'), emit: hits
+  path "attempted.${params.writer_format}", emit: attempted
+
+  script:
+  def attempted_out = "attempted.${params.writer_format}"
+  """
+  set -o pipefail
+
+  minimap2 -x splice:hq -c -t ${task.cpus} $genome $sequences |\
+    rnac genome-mapping paf-to-psl - - |\
+    sort -k 10 |\
+    rnac genome-mapping blat serialize $assembly - - |\
+    rnac genome-mapping blat select - selected.json
+
+  rnac genome-mapping create-attempted $sequences $assembly $attempted_out
+  """
+}
+
 process select_mapped_locations {
   tag { species }
   memory { '20GB' }
@@ -317,15 +360,16 @@ workflow genome_mapping {
     if (params.genome_mapping.run) {
       setup(ready, find_species) \
       | splitCsv \
-      | filter { s, _a, _t, _d -> !params.genome_mapping.species_excluded_from_mapping.contains(s) } \
+      | filter { s, _a, _t, _g, _f -> !params.genome_mapping.species_excluded_from_mapping.contains(s) } \
       | set { genome_info }
 
       genome_info \
       | combine(possible_sql) \
       | combine(mapped_sql) \
       | combine(unmapped_sql) \
-      | fetch_unmapped_sequences \
-      | set { split_sequences }
+      | fetch_unmapped_sequences
+
+      fetch_unmapped_sequences.out.chunks.set { split_sequences }
 
       genome_info \
       | download_genome \
@@ -354,8 +398,13 @@ workflow genome_mapping {
       | filter { _s, _a, _g, _o, chunk -> !chunk.isEmpty() } \
       | blat
 
-      blat.out.hits | groupTuple | select_mapped_locations | collect | set { hits }
-      blat.out.attempted | collect | set { attempted }
+      genomes \
+      | join(fetch_unmapped_sequences.out.long) \
+      | filter { _s, _a, _g, sequences -> !sequences.isEmpty() } \
+      | minimap2
+
+      blat.out.hits | mix(minimap2.out.hits) | groupTuple | select_mapped_locations | collect | set { hits }
+      blat.out.attempted | mix(minimap2.out.attempted) | collect | set { attempted }
 
       load_mapping(hits, hits_ctl, post_load, attempted, attempted_ctl, attempted_post_load) | set { done }
     } else {

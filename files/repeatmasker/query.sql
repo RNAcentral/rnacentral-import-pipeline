@@ -1,0 +1,18 @@
+COPY (
+  SELECT
+    json_build_object(
+      'id', pre.urs_taxid,
+      'sequence', coalesce(rna.seq_short, rna.seq_long)
+    )
+  FROM rnc_rna_precomputed pre
+  JOIN rna
+    ON rna.urs = pre.urs
+  WHERE
+    rna.id >= :min
+    AND rna.id < :max
+    AND pre.is_active = true
+    AND pre.taxid IS NOT NULL
+    AND NOT EXISTS (select 1 from repeatmasker_results as rm where rm.urs_taxid = pre.urs_taxid)
+    AND coalesce(rna.seq_short, rna.seq_long) ~ '^[ACGTUNacgtun]+$'
+    AND rna.len > :min_len
+) TO STDOUT

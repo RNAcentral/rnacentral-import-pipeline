@@ -80,8 +80,11 @@ ALTERNATES = {
         ("SO:0001877", "lncRNA"),
         ("SO:0001904", "antisense_lncRNA"),
     ],
+    # Deviates from SO (under transcript); issue: The-Sequence-Ontology/SO-Ontologies#690
     "SO:0001244": [
-        ("SO:0000673", "transcript"),
+        ("SO:0000655", "ncRNA"),
+        ("SO:0002247", "sncRNA"),
+        ("SO:0000370", "small_regulatory_ncRNA"),
         ("SO:0001244", "pre_miRNA"),
     ],
 }
@@ -231,12 +234,14 @@ def rna_type_tree(ontology: SoOntology, child: str):
     return node["so_term_tree"]
 
 
+INSDC_SYNONYM = re.compile(r"INSDC_(?:feature|qualifier):(\w+)")
+
+
 def insdc_synonyms(node):
-    pattern = re.compile(r"INSDC_(?:feature|qualifier):(\w+)")
     for synonym in node.get("synonym", []):
         if "EXACT" not in synonym:
             continue
-        match = re.search(pattern, synonym)
+        match = INSDC_SYNONYM.search(synonym)
         if not match:
             if "pre-miRNA" in synonym:
                 yield "pre_miRNA"

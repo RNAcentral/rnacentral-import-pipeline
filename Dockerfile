@@ -35,10 +35,6 @@ COPY pyproject.toml .
 COPY uv.lock .
 RUN uv sync --no-editable --frozen --no-install-project
 
-# Copy and install maturin wheel from rust-utils
-COPY --from=rust-utils /rna/wheels/*.whl /tmp/wheels/
-RUN uv pip install /tmp/wheels/*.whl
-
 # Download NLTK data
 RUN /app/.venv/bin/python3 -m nltk.downloader -d /app/.venv/nltk_data words punkt punkt_tab
 
@@ -107,10 +103,17 @@ COPY --from=samtools /usr/local/lib/libhts* /usr/local/lib/
 # Run ldconfig to register shared libraries
 RUN ldconfig
 
-# Install blat (pre-compiled)
-RUN wget https://hgwdev.gi.ucsc.edu/~kent/exe/linux/blatSuite.38.zip -O blat.zip && \
-    unzip blat.zip -d blat_suite && \
-    rm blat.zip
+# Install blat and faToTwoBit (pre-compiled), the only UCSC tools the pipeline uses. They are fetched one by one
+# from hgdownload: the blatSuite zip on hgwdev.gi.ucsc.edu now answers 403 to everyone.
+RUN mkdir blat_suite && \
+    wget -q https://hgdownload.soe.ucsc.edu/admin/exe/linux.x86_64/blat/blat -O blat_suite/blat && \
+    wget -q https://hgdownload.soe.ucsc.edu/admin/exe/linux.x86_64/faToTwoBit -O blat_suite/faToTwoBit && \
+    chmod +x blat_suite/blat blat_suite/faToTwoBit
+
+# Install minimap2 (pre-compiled), which maps the sequences too long for blat
+RUN wget -q https://github.com/lh3/minimap2/releases/download/v2.28/minimap2-2.28_x64-linux.tar.bz2 && \
+    tar -jxf minimap2-2.28_x64-linux.tar.bz2 && \
+    rm minimap2-2.28_x64-linux.tar.bz2
 
 # Install seqkit (pre-compiled)
 RUN mkdir seqkit && \
@@ -141,7 +144,7 @@ COPY --from=python-builder /app/.venv $RNA/venv
 COPY --from=rust-utils /rna/bin/* $RNACENTRAL_IMPORT_PIPELINE/bin/
 
 # Package metadata - required for module imports
-COPY pyproject.toml setup-env $RNACENTRAL_IMPORT_PIPELINE/
+COPY pyproject.toml $RNACENTRAL_IMPORT_PIPELINE/
 
 WORKDIR $RNA
 # Setup environmental variables
@@ -158,6 +161,7 @@ ENV PERL5LIB="$BIOEASELDIR:$RIBODIR:$EPNOPTDIR:$EPNOFILEDIR:$EPNTESTDIR:$PERL5LI
 
 ENV PATH="$RNA/infernal-${INFERNAL_VERSION}/bin:$PATH"
 ENV PATH="$RNA/blat_suite:$PATH"
+ENV PATH="$RNA/minimap2-2.28_x64-linux:$PATH"
 ENV PATH="$RNA/seqkit:$PATH"
 ENV PATH="$RNACENTRAL_IMPORT_PIPELINE/bin:$PATH"
 ENV PATH="$RNA/venv/bin:$PATH"

@@ -17,11 +17,11 @@ import itertools as it
 import json
 import logging
 import operator as op
+import re
 import typing as ty
 
 import attr
 from attr.validators import and_
-from attr.validators import instance_of as is_a
 
 from rnacentral_pipeline.databases.helpers.hashes import crc64, md5
 
@@ -32,6 +32,7 @@ from .psi_mi import Interaction
 from .references import AnyReference, IdReference, Reference
 from .regions import Exon, SequenceRegion
 from .secondary_structure import SecondaryStructure
+from .utils import is_a
 
 LOGGER = logging.getLogger(__name__)
 
@@ -47,8 +48,22 @@ FEATURE_TYPE_RNAS = set(
     ]
 )
 
+CODING_FEATURE_NAMES = {
+    "SO:0000234": "mRNA",
+    "SO:0000204": "5'UTR",
+    "SO:0000205": "3'UTR",
+}
 
-@attr.s(frozen=True, slots=True)
+
+# Entry's field validators are fused into __attrs_post_init__ (utils.strip_validators).
+_ENTRY_VALIDATORS = {}
+_SO_MATCH = utils.SO_PATTERN.match
+_DIGITS_MATCH = re.compile(r"^\d+$").match
+
+
+@attr.s(
+    frozen=True, slots=True, field_transformer=utils.strip_validators(_ENTRY_VALIDATORS)
+)
 class Entry:
     """
     This represents an RNAcentral entry that will be imported into the
@@ -112,6 +127,49 @@ class Entry:
     ## mutable cache stays out of the frozen value object's identity.
     _valid: ty.Optional[bool] = attr.ib(default=None, init=False, eq=False, repr=False)
 
+    def __attrs_post_init__(self):
+        if not (
+            isinstance(self.primary_id, str)
+            and isinstance(self.accession, str)
+            and isinstance(self.ncbi_tax_id, int)
+            and isinstance(self.database, str)
+            and isinstance(self.sequence, str)
+            and isinstance(self.regions, list)
+            and _SO_MATCH(self.rna_type)
+            and isinstance(self.url, str)
+            and isinstance(self.seq_version, str)
+            and _DIGITS_MATCH(self.seq_version)
+            and isinstance(self.note_data, dict)
+            and isinstance(self.xref_data, dict)
+            and isinstance(self.related_sequences, list)
+            and isinstance(self.related_diseases, list)
+            and (self.chromosome is None or isinstance(self.chromosome, str))
+            and (self.gene is None or isinstance(self.gene, str))
+            and (self.locus_tag is None or isinstance(self.locus_tag, str))
+            and (self.optional_id is None or isinstance(self.optional_id, str))
+            and (self.product is None or isinstance(self.product, str))
+            and (
+                self.parent_accession is None or isinstance(self.parent_accession, str)
+            )
+            and (self.non_coding_id is None or isinstance(self.non_coding_id, str))
+            and (self.organelle is None or isinstance(self.organelle, str))
+            and (self.anticodon is None or isinstance(self.anticodon, str))
+            and (self.function is None or isinstance(self.function, str))
+            and (self.inference is None or isinstance(self.inference, str))
+            and (self.standard_name is None or isinstance(self.standard_name, str))
+            and (self.description is None or isinstance(self.description, str))
+            and (self.mol_type is None or isinstance(self.mol_type, str))
+            and (self.location_start is None or isinstance(self.location_start, int))
+            and (self.location_end is None or isinstance(self.location_end, int))
+            and isinstance(self.gene_synonyms, list)
+            and isinstance(self.references, list)
+            and isinstance(self.secondary_structure, SecondaryStructure)
+            and isinstance(self.features, list)
+            and isinstance(self.interactions, list)
+            and isinstance(self.go_annotations, list)
+        ):
+            utils.run_validators(self, _ENTRY_VALIDATORS)
+
     @property
     def database_name(self) -> str:
         """
@@ -150,6 +208,8 @@ class Entry:
         """
         if self.rna_type in FEATURE_TYPE_RNAS:
             return utils.SO_INSDC_MAPPING[self.rna_type]
+        if self.rna_type in CODING_FEATURE_NAMES:
+            return CODING_FEATURE_NAMES[self.rna_type]
         return "ncRNA"
 
     @property
@@ -239,7 +299,12 @@ class Entry:
             LOGGER.warn("%s has too many (%i/%i) N's", self.accession, counts, length)
             return False
 
-        if self.rna_type == "SO:0000234":
+        if self.rna_type == "SO:0000234" and self.database not in {
+            "ENSEMBL_CODING",
+            "SGD_CODING",
+            "ENA_CODING",
+            "REGULONDB",
+        }:
             LOGGER.warn("Skipping a mRNA")
             return False
 

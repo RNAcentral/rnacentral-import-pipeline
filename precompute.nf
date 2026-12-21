@@ -2,7 +2,6 @@
 
 nextflow.enable.dsl=2
 
-/* include { repeats } from './workflows/precompute/repeats' */
 include { build_precompute_accessions } from './workflows/precompute/accessions'
 include { build_urs_table } from './workflows/precompute/build_urs_table'
 
@@ -14,32 +13,19 @@ include { query as basic_query} from './workflows/precompute/utils'
 include { query as orf_query} from './workflows/precompute/utils'
 include { query as stopfree_query} from './workflows/precompute/utils'
 include { query as tcode_query} from './workflows/precompute/utils'
+include { query as repeatmasker_query} from './workflows/precompute/utils'
 
 include { qc_precompute } from './workflows/utils/qc'
 
 include { slack_closure } from './workflows/utils/slack'
 include { slack_message } from './workflows/utils/slack'
 
-process build_precompute_context {
-  input:
-  path('species-repeats*')
-
-  output:
-  path('context')
-
-  script:
-  """
-  mkdir repeat-tree
-  mv species-repeats* repeat-tree
-  pushd repeat-tree
-  rnac repeats build-tree .
-  popd
-  mkdir context
-  mv repeat-tree context
-  """
-}
-
 process build_metadata {
+  // Joins every query output at once; the 1 GB cluster default OOM-kills it.
+  memory { 16.GB * task.attempt }
+  errorStrategy 'retry'
+  maxRetries 2
+
   input:
   path(urs_taxid)
   path(basic)
@@ -50,6 +36,7 @@ process build_metadata {
   path(orf)
   path(stopfree)
   path(tcode)
+  path(repeatmasker)
 
   output:
   path("metadata_out/manifest.csv"), emit: manifest
@@ -75,7 +62,7 @@ process build_ranges {
   script:
   def chunk_size = params.precompute.max_entries
   """
-  rnac upi-ranges --table-name precompute_urs $chunk_size ranges.csv
+  rnac precompute ranges $chunk_size ${params.precompute.max_accessions} ranges.csv
   """
 }
 
@@ -97,7 +84,9 @@ process find_upi_taxid_ranges {
 process query_accession_range {
   tag { "$min-$max" }
   maxForks params.precompute.maxForks
-  memory '4GB'
+  memory { 12.GB * task.attempt }
+  errorStrategy 'retry'
+  maxRetries 2
 
   input:
   tuple val(min), val(max), path(query)
@@ -245,8 +234,8 @@ workflow precompute {
     channel.fromPath('files/precompute/queries/orfs.sql') | set { orf_sql }
     channel.fromPath('files/precompute/queries/stopfree.sql') | set { stopfree_sql }
     channel.fromPath('files/precompute/queries/tcode.sql') | set { tcode_sql }
+    channel.fromPath('files/precompute/queries/repeatmasker.sql') | set { repeatmasker_sql }
 
-    // repeats | build_precompute_context | set { context }
     channel.of(params.precompute.method) | build_urs_table | set { urs_counts }
     urs_counts | build_precompute_accessions | set { accessions_ready }
 
@@ -261,7 +250,7 @@ workflow precompute {
     ) \
     | set { taxonomy_ready }
 
-    urs_counts \
+    accessions_ready \
     | build_ranges \
     | set { ranges }
 
@@ -279,6 +268,7 @@ workflow precompute {
       orf_query(urs_counts, orf_sql),
       stopfree_query(urs_counts, stopfree_sql),
       tcode_query(urs_counts, tcode_sql),
+      repeatmasker_query(urs_counts, repeatmasker_sql),
     )
     // Reads the chunks emit's file objects directly rather than parsing
     // manifest.csv's paths - file() on a relative string in this workflow

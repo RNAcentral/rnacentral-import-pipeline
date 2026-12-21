@@ -8,12 +8,11 @@ HAVING FIELDS (
     common_name,
     taxid,
     ensembl_url,
-    division,
-    subdomain,
     example_chromosome,
     example_start,
     example_end,
-    blat_mapping
+    blat_mapping,
+    genome_uuid
 )
 INTO {{PGDATABASE}}?load_assemblies
 TARGET COLUMNS (
@@ -24,12 +23,11 @@ TARGET COLUMNS (
     common_name,
     taxid,
     ensembl_url,
-    division,
-    subdomain,
     example_chromosome,
     example_start,
     example_end,
-    blat_mapping
+    blat_mapping,
+    genome_uuid
 )
 
 WITH

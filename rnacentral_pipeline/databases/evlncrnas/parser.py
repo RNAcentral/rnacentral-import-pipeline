@@ -14,22 +14,17 @@ limitations under the License.
 """
 
 import io
-import operator as op
-import re
-from functools import partial
-from operator import is_not
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import polars as pl
 import requests
 from Bio import SeqIO
 from bs4 import BeautifulSoup
 from furl import furl
 from tqdm import tqdm
 
-from rnacentral_pipeline.databases import data
-from rnacentral_pipeline.databases.data import Entry, Exon, SequenceRegion
 from rnacentral_pipeline.databases.helpers import phylogeny as phy
 from rnacentral_pipeline.databases.helpers import publications as pubs
 from rnacentral_pipeline.rnacentral import lookup
@@ -192,43 +187,24 @@ def get_ensembl_accessions(
     ensembl_frame_in: pd.DataFrame,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     def pull_ensembl_data(e_id: str):
+        # Spliced transcript only; Ensembl refuses cdna for a gene, which then falls to name matching
         id_url = ensembl_rest_url / e_id
+        id_url.args["type"] = "cdna"
 
         try:
             data = requests.get(id_url.url, headers={"Content-Type": "text/x-fasta"})
         except requests.RequestException:
-            return (None, None, None, None, None, None)
+            return None
         if not data.ok:
-            return (None, None, None, None, None, None)
+            return None
         sequence_data = SeqIO.read(
             io.StringIO(data.text),
             "fasta",
         )
-        details = sequence_data.description.split(":")
-        assembly = details[1]
-        chromosome = details[2]
-        region_start = details[3]
-        region_stop = details[4]
-        strand = details[5]
-
-        sequence = str(sequence_data.seq).replace("U", "T")
-        return (sequence, assembly, chromosome, region_start, region_stop, strand)
+        return str(sequence_data.seq).replace("U", "T")
 
     ensembl_frame = ensembl_frame_in.copy()
-    ensembl_frame[
-        [
-            "sequence",
-            "assembly_id",
-            "chromosome",
-            "region_start",
-            "region_stop",
-            "chain",
-        ]
-    ] = ensembl_frame.apply(
-        lambda row: pull_ensembl_data(row["Ensembl"]),
-        axis="columns",
-        result_type="expand",
-    )
+    ensembl_frame["sequence"] = ensembl_frame["Ensembl"].apply(pull_ensembl_data)
     missing_frame = ensembl_frame[ensembl_frame["sequence"].isna()]
     return (ensembl_frame.dropna(subset="sequence"), missing_frame)
 
@@ -248,7 +224,13 @@ def get_db_matches(match_frame_in: pd.DataFrame, db_dump: Path) -> pd.DataFrame:
         .dropna(subset="external_id")
     )
 
-    rnc_data = pd.read_csv(db_dump, names=["urs", "taxid", "external_id"], header=0)
+    # The dump covers every species; read only the ones EVLncRNAs names
+    rnc_data = (
+        pl.scan_csv(db_dump, schema_overrides={"external_id": pl.Utf8})
+        .filter(pl.col("taxid").is_in(match_frame["taxid"].unique().tolist()))
+        .collect(engine="streaming")
+        .to_pandas()
+    )
     rnc_data["external_id"] = rnc_data["external_id"].apply(lambda x: str(x).split("|"))
     rnc_data = (
         rnc_data.explode("external_id")

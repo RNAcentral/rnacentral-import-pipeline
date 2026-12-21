@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 """
-Copyright [2009-2017] EMBL-European Bioinformatics Institute
+Copyright [2009-2026] EMBL-European Bioinformatics Institute
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
 You may obtain a copy of the License at
@@ -14,16 +14,18 @@ limitations under the License.
 """
 
 import collections as coll
-import itertools as it
 import json
 import operator as op
 import re
-from datetime import datetime as dt
 from xml.sax.saxutils import escape
 
-import networkx as nx
-import obonet
 from lxml import etree
+
+from rnacentral_pipeline.databases.data import (
+    CODING_DATABASES,
+    CODING_RNA_TYPES,
+    Database,
+)
 
 GENERIC_TYPES = set(["misc_RNA", "misc RNA", "other"])
 
@@ -145,26 +147,6 @@ def field(field_name, func, keys=None):
 def fields(field_name, func, keys=None):
     keys = keys or field_name
     return tags("field", func, attrib={"name": field_name}, keys=keys)
-
-
-def date_tag(date_name, func):
-    def fn(timestamps):
-        dates = []
-        for timestamp in timestamps:
-            format_str = "%Y-%m-%dT%H:%M:%S"
-            if "." in timestamp:
-                format_str += ".%f"
-            dates.append(dt.strptime(timestamp, format_str))
-        date = func(dates)
-
-        return {
-            "attrib": {
-                "value": date.strftime("%d %b %Y"),
-                "type": date_name,
-            },
-        }
-
-    return tag("date", fn, keys=date_name)
 
 
 def unique(values):
@@ -447,7 +429,7 @@ def references(taxid, xrefs, pmids, dois, notes):
     return refs
 
 
-def boost(taxid, deleted, rna_type, expert_dbs, status):
+def boost(taxid, deleted, rna_type, so_rna_type_tree, expert_dbs, status):
     """
     Determine ordering in search results.
     """
@@ -473,6 +455,15 @@ def boost(taxid, deleted, rna_type, expert_dbs, status):
 
     if normalize_rna_type(rna_type) in GENERIC_TYPES:
         value = value - 0.5
+
+    # An ncRNA database first: mRNAs and UTRs only in coding databases drop below every ncRNA
+    coding = any(so_id in CODING_RNA_TYPES for so_id, _ in so_rna_type_tree or [])
+    if (
+        coding
+        and expert_dbs
+        and all(Database.lookup(d) in CODING_DATABASES for d in expert_dbs)
+    ):
+        value = value - 5
 
     if bool(status["has_issue"]):
         value = value - 0.5
@@ -803,6 +794,7 @@ builder = entry(
                         "taxid",
                         "deleted",
                         "rna_type",
+                        "so_rna_type_tree",
                         "databases",
                         "qa_status",
                     ),
@@ -855,6 +847,7 @@ builder = entry(
                     keys="overlaps",
                 ),
                 fields("has_secondary_structure", has_value, keys="secondary"),
+                fields("has_repetitive_region", has_value, keys="repetitive"),
                 fields(
                     "secondary_structure_model",
                     get_or_empty("secondary_structure_model"),

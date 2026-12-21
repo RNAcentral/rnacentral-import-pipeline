@@ -20,11 +20,14 @@ import re
 import typing as ty
 
 import attr
-from attr.validators import in_
-from attr.validators import instance_of as is_a
-from attr.validators import optional
 from furl import furl
 
+from rnacentral_pipeline.databases.data.utils import (
+    is_a,
+    optional_is_a,
+    run_validators,
+    strip_validators,
+)
 from rnacentral_pipeline.databases.helpers.hashes import md5
 
 
@@ -57,10 +60,10 @@ class Reference(object):
 
     authors: str = attr.ib(validator=is_a(str))
     location: str = attr.ib(validator=is_a(str))
-    title: ty.Optional[str] = attr.ib(validator=optional(is_a(str)))
-    pmid: ty.Optional[int] = attr.ib(validator=optional(is_a(int)))
-    doi: ty.Optional[str] = attr.ib(validator=optional(is_a(str)))
-    pmcid: ty.Optional[str] = attr.ib(validator=optional(is_a(str)), default=None)
+    title: ty.Optional[str] = attr.ib(validator=optional_is_a(str))
+    pmid: ty.Optional[int] = attr.ib(validator=optional_is_a(int))
+    doi: ty.Optional[str] = attr.ib(validator=optional_is_a(str))
+    pmcid: ty.Optional[str] = attr.ib(validator=optional_is_a(str), default=None)
 
     def md5(self):
         """
@@ -75,15 +78,6 @@ class Reference(object):
         ]
 
         return md5("".join(data).encode("utf-8"))
-
-    def writeable_generic_pubmed(self):
-        return [
-            self.pmid,
-            self.authors,
-            self.location,
-            self.title,
-            self.doi,
-        ]
 
     def writeable(self, extra):
         data = [self.md5()]
@@ -132,10 +126,28 @@ class Reference(object):
         return refs
 
 
-@attr.s(frozen=True, hash=True)
+_PMID = re.compile(r"^\d+$")
+_PMCID = re.compile(r"^PMC\d+$", re.IGNORECASE)
+
+
+_ID_REFERENCE_VALIDATORS = {}
+
+
+@attr.s(
+    frozen=True,
+    hash=True,
+    field_transformer=strip_validators(_ID_REFERENCE_VALIDATORS),
+)
 class IdReference(object):
     namespace: KnownServices = attr.ib(validator=is_a(KnownServices))
     external_id: str = attr.ib(validator=is_a(str))
+
+    def __attrs_post_init__(self):
+        if not (
+            isinstance(self.namespace, KnownServices)
+            and isinstance(self.external_id, str)
+        ):
+            run_validators(self, _ID_REFERENCE_VALIDATORS)
 
     @classmethod
     def build(cls, ref_id) -> IdReference:
@@ -146,13 +158,12 @@ class IdReference(object):
             raise UnknownPublicationType(ref_id)
 
         ref_id = str(ref_id.strip())
-        if re.match(r"^\d+$", ref_id):
-            return cls(KnownServices.pmid, ref_id)
-
-        if re.match(r"^PMC\d+$", ref_id, re.IGNORECASE):
-            return cls(KnownServices.pmcid, ref_id.upper())
-
+        # An id holding ':' matches neither pattern below
         if ":" not in ref_id:
+            if _PMID.match(ref_id):
+                return cls(KnownServices.pmid, ref_id)
+            if _PMCID.match(ref_id):
+                return cls(KnownServices.pmcid, ref_id.upper())
             raise UnknownPublicationType("Could not parse: " + ref_id)
 
         service, eid = ref_id.split(":", 1)

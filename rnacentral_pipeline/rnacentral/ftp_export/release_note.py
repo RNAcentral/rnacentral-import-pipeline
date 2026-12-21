@@ -20,7 +20,10 @@ from rnacentral_pipeline.db import cursor
 
 def unique_sequences(db_url):
     with cursor(db_url) as cur:
-        cur.execute("select count(*) from rna")
+        # Same table and filter as the text search, counted once per sequence.
+        cur.execute(
+            "select count(distinct urs) from rnc_rna_precomputed where is_active"
+        )
         return "{:,}".format(cur.fetchone()[0])
 
 
@@ -32,7 +35,7 @@ def active_xrefs(db_url):
 
 def active_databases(db_url):
     with cursor(db_url) as cur:
-        cur.execute("select count(*) from rnc_database")
+        cur.execute("select count(*) from rnc_database where alive = 'Y'")
         return "{:,}".format(cur.fetchone()[0])
 
 

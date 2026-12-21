@@ -24,16 +24,43 @@ process get_r2dt_data {
   """
 }
 
+process get_dfam_data {
+  container ''
+
+  input:
+    tuple val(data_dir), val(url)
+
+  script:
+  """
+  mkdir -p $data_dir
+  cd $data_dir
+  base=\$(basename "$url")
+  # Drop partitions from an older Dfam release; FamDB refuses mixed releases.
+  find . -maxdepth 1 -name '*.h5' ! -name "\$base.*" -delete
+  # Finished partitions are kept so a rerun resumes; four downloads at a time.
+  for n in \$(seq 0 ${params.repeatmasker.dfam_partitions - 1}); do
+    [ -s "\$base.\$n.h5" ] && continue
+    while [ \$(jobs -r | wc -l) -ge 4 ]; do sleep 10; done
+    (wget -q -O "\$base.\$n.h5.gz" "$url.\$n.h5.gz" && gunzip -c "\$base.\$n.h5.gz" > "\$base.\$n.h5.tmp" && mv "\$base.\$n.h5.tmp" "\$base.\$n.h5" && rm "\$base.\$n.h5.gz") &
+  done
+  wait
+  for n in \$(seq 0 ${params.repeatmasker.dfam_partitions - 1}); do
+    [ -s "\$base.\$n.h5" ] || { echo "Missing Dfam partition \$n" >&2; exit 1; }
+  done
+  """
+}
+
 workflow prepare_environment {
   main:
     channel.of("Starting environment preparation") | slack_message
 
     channel.of("$params.r2dt.cms_path/../")| get_r2dt_data
+    channel.of([params.repeatmasker.dfam_path, params.repeatmasker.dfam_url]) | get_dfam_data
 }
 
 workflow {
   main:
-    channel.of("Starting...") | slack_message
+    channel.of(params.get("start_message", "Starting...")) | slack_message
     prepare_environment()
 
   onComplete:

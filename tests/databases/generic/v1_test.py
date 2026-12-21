@@ -13,7 +13,6 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-import hashlib
 import json
 
 import attr
@@ -107,12 +106,57 @@ def test_can_parse_modomics_modifications_to_sequence_features():
     assert result[1].provider == "MODOMICS"
     assert result[4].provider == "MODOMICS"
 
-    accession = (
-        hashlib.md5(record["sequence"].encode("utf-8")).hexdigest() + "_modomics"
-    )
-    assert result[0].metadata["accession"] == accession
-    assert result[1].metadata["accession"] == accession
-    assert result[4].metadata["accession"] == accession
+
+def test_modification_metadata_does_not_name_modomics_for_other_providers():
+    record = {
+        "primaryId": "SNODB:1",
+        "sequence": "ACGTACGT",
+        "sequenceFeatures": {
+            "modifications": [{"index": 2, "shortName": "Am", "fullName": "x"}]
+        },
+    }
+
+    result = v1.features(record)
+
+    assert "modomics" not in json.dumps(result[0].metadata).lower()
+
+
+def test_guided_modifications_become_features_on_their_target():
+    record = {
+        "primaryId": "SNODB:1108",
+        "sequence": "ACGTACGT",
+        "relatedSequences": [
+            {
+                "sequenceId": "RNACENTRAL:URS00002ACB8C_9606",
+                "relationship": "target_rna",
+                "modifications": [{"index": 1309, "shortName": "Am", "fullName": "x"}],
+            }
+        ],
+    }
+
+    result = v1.features(record)
+
+    assert len(result) == 1
+    assert result[0].feature_type == "modification"
+    assert result[0].location == [1309, 1310]
+    assert result[0].metadata["modification"] == "Am"
+    assert result[0].metadata["target"] == "URS00002ACB8C_9606"
+
+
+def test_guided_modifications_need_an_rnacentral_target():
+    record = {
+        "primaryId": "SNODB:1108",
+        "sequence": "ACGTACGT",
+        "relatedSequences": [
+            {
+                "sequenceId": "REFSEQ:NR_003287",
+                "relationship": "target_rna",
+                "modifications": [{"index": 1, "shortName": "Am", "fullName": "x"}],
+            }
+        ],
+    }
+
+    assert v1.features(record) == []
 
 
 def test_features_requires_provider_metadata():
@@ -133,16 +177,6 @@ def test_features_rejects_malformed_primary_id_for_provider():
     }
 
     with pytest.raises(ValueError, match="Invalid primaryId format"):
-        v1.features(record)
-
-
-def test_features_requires_sequence_for_modifications():
-    record = {
-        "primaryId": "MODOMICS:1",
-        "sequenceFeatures": {"modifications": [{"index": 16, "shortName": "D"}]},
-    }
-
-    with pytest.raises(ValueError, match="Missing sequence"):
         v1.features(record)
 
 
@@ -291,7 +325,7 @@ def test_can_correctly_parse_lncipedia_data():
                     ],
                     assembly_id="GRCh37",
                     coordinate_system=dat.CoordinateSystem.from_name(
-                        "1-start, fully-closed"
+                        "0-start, half-open"
                     ),
                 ),
                 dat.SequenceRegion(
@@ -305,7 +339,7 @@ def test_can_correctly_parse_lncipedia_data():
                     ],
                     assembly_id="GRCh38",
                     coordinate_system=dat.CoordinateSystem.from_name(
-                        "1-start, fully-closed"
+                        "0-start, half-open"
                     ),
                 ),
             ],
@@ -2652,7 +2686,7 @@ def test_can_correctly_find_isoforms():
                     ],
                     assembly_id="GRCh38",
                     coordinate_system=dat.CoordinateSystem.from_name(
-                        "1-start, fully-closed"
+                        "0-start, half-open"
                     ),
                 ),
             ],
@@ -2716,19 +2750,19 @@ def test_can_properly_handle_shifting_lncipedia_coordinates():
             strand="-",
             exons=[dat.Exon(start=97665305, stop=97670289)],
             assembly_id="GRCh38",
-            coordinate_system=dat.CoordinateSystem.from_name("1-start, fully-closed"),
+            coordinate_system=dat.CoordinateSystem.from_name("0-start, half-open"),
         ),
     ]
 
     assert list(data[0].regions[0].writeable(data[0].accession)) == [
         [
             "LNCIPEDIA:LINC00923:10",
-            "@15/97665305-97670289:-",
+            "@15/97665306-97670289:-",
             "15",
             -1,
             "GRCh38",
             1,
-            97665305,
+            97665306,
             97670289,
         ]
     ]

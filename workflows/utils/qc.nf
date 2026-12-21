@@ -1,24 +1,20 @@
 nextflow.enable.dsl=2
 
-// Databases with run=true this run (mirrors main.nf; ensembl special-cased),
-// normalised for matching rnc_database.descr/display_name in SQL.
+// Databases with run=true this run, normalised for matching
+// rnc_database.descr/display_name in SQL.
 def running_databases() {
   def out = []
   def dbs = params.databases ?: [:]
-  def ensembl_descr = [
-    vertebrates: 'ensembl', plants: 'ensembl_plants', fungi: 'ensembl_fungi',
-    protists: 'ensembl_protists', metazoa: 'ensembl_metazoa',
-  ]
   // Config key differs from rnc_database.descr/display_name for these.
   def aliases = [pdb: 'pdbe']
   dbs.each { key, db ->
     if (!(db instanceof Map)) return
-    if (key == 'ensembl') {
-      ensembl_descr.each { sub, descr -> if (db[sub]?.get('run', false)) out << descr }
-    } else if (db.get('run', false)) {
+    if (db.get('run', false)) {
       out << (aliases[key] ?: key)
     }
   }
+  // compara.run sits under ensembl and can run without it
+  if (dbs.ensembl?.compara?.run) out << 'compara'
   return out
 }
 
@@ -151,7 +147,7 @@ workflow qc_import {
 // Analyze QC is two-phase: snapshot untracked result-table counts at analyze
 // start, diff at the end (tracked analyses use pipeline_tracking last_run).
 process qc_analyze_before {
-  cache false
+  // Cached so -resume keeps the first attempt's snapshot instead of retaking it
   errorStrategy 'ignore'
   containerOptions "--contain --workdir $baseDir/work/tmp --bind $baseDir"
   publishDir "${params.qc?.publish_dir ?: 'qc-reports'}", mode: 'copy', overwrite: true
@@ -185,7 +181,6 @@ process qc_analyze_after {
   path('analyze-qc-report.txt')
 
   script:
-  def run_start = workflow.start ?: ''
   def notify = params.get('notify', false)
   def fence = '```'
   def slack = notify ? """
@@ -202,7 +197,7 @@ process qc_analyze_after {
 
   {
     ${qc_header('analyze stage')}
-    psql -q -P pager=off -v run_start='${run_start}' -f ${query} "\$PGDATABASE" 2>&1
+    psql -q -P pager=off -f ${query} "\$PGDATABASE" 2>&1
   } | tee "\$report"
 
   ${slack}
@@ -265,6 +260,7 @@ process qc_export_report {
 
   script:
   def pubdir = params.export?.ftp?.publish ?: ''
+  def dump = params.export?.update_public?.run ? 'database_files/database_files.tar' : ''
   def notify = params.get('notify', false)
   def fence = '```'
   def slack = notify ? """
@@ -294,7 +290,8 @@ process qc_export_report {
       md5/md5.tsv.gz \\
       rfam/rfam_annotations.tsv.gz \\
       go_annotations/rnacentral_rfam_annotations.tsv.gz \\
-      gpi/rnacentral.gpi.gz ; do
+      gpi/rnacentral.gpi.gz \\
+      ${dump} ; do
       p="\$pubdir/\$f"
       if [ ! -e "\$p" ]; then st=MISSING
       elif [ ! -s "\$p" ]; then st=EMPTY

@@ -64,5 +64,22 @@ WHERE source = ANY (string_to_array(:'run_dbs', ','))
 ORDER BY source;
 \endif
 
+SELECT (to_regclass('pipeline_tracking_compara') IS NOT NULL
+        AND 'compara' = ANY (string_to_array(:'run_dbs', ','))) AS has_compara \gset
+
+\if :has_compara
+\echo
+\echo 'Ensembl Compara homologies (CHECK = no transcript matched an RNAcentral xref):'
+SELECT source,
+       last_run::date AS last_run,
+       rows_loaded,
+       CASE
+         WHEN last_run < NULLIF(:'run_start', '')::timestamptz THEN 'NOT IMPORTED'
+         WHEN rows_loaded = 0 THEN 'CHECK: nothing loaded'
+         ELSE 'ok'
+       END AS status
+FROM pipeline_tracking_compara;
+\endif
+
 \echo
 \echo 'status  ok = imported cleanly | NOT IMPORTED = no new release this run (import_date < run start) | CHECK: data disappeared = >5% retired AND carried_over fell vs last release (possible partial/failed import)'

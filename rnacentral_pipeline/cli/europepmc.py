@@ -15,7 +15,7 @@ limitations under the License.
 
 import click
 
-from rnacentral_pipeline.databases.europepmc import fetch, stream, xml
+from rnacentral_pipeline.databases.europepmc import stream
 from rnacentral_pipeline.output_format import format_option
 
 
@@ -27,70 +27,19 @@ def cli():
     pass
 
 
-@cli.command("index-xml")
-@click.argument("directory", default="out", type=click.Path())
-@click.argument("db", default="references.db", type=click.Path())
-def index_xml(directory, db):
-    """
-    Index a list of XML files of publication information.
-    """
-    xml.index_directory(directory, db)
-
-
-@cli.command("query")
-@click.option("--column", default=0)
-@click.option("--ignore-missing/--no-ignore-missing", default=True)
-@click.argument("references", default="-", type=click.File("r"))
-@click.argument("output", default="references.csv", type=click.File("w"))
-def query(references, output, column=0, ignore_missing=True):
-    """
-    Query EuropePMC API for all references in the references file. This will be
-    subject to rate limits to ensure we do not overload the API so it will take
-    a long time for large files.
-    """
-    fetch.write_file_lookup(
-        references,
-        output,
-        column=column,
-        ignore_missing=ignore_missing,
-    )
-
-
-@cli.command("lookup")
-@click.option("--column", default=0)
-@click.option("--allow-fallback/--no-allow-fallback", default=False)
-@click.option("--ignore-missing/--no-ignore-missing", default=True)
-@click.argument("db", default="references.db", type=click.Path())
-@click.argument("ids", default="ref_ids.csv", type=click.File("r"))
-@click.argument("output", default="references.csv", type=click.File("w"))
-def lookup(db, ids, output, column=0, allow_fallback=False, ignore_missing=True):
-    """
-    Use the database index file to lookup all reference information for all xml
-    files in the given directory.
-    """
-    xml.write_file_lookup(
-        db,
-        ids,
-        output,
-        column=column,
-        allow_fallback=allow_fallback,
-        ignore_missing=ignore_missing,
-    )
-
-
 @cli.command("stream-lookup")
 @click.option("--column", default=0)
 @click.option("--allow-fallback/--no-allow-fallback", default=False)
 @click.option("--ignore-missing/--no-ignore-missing", default=True)
 @click.argument("directory", default="out", type=click.Path())
-@click.argument("ids", default="ref_ids.csv", type=click.File("r"))
+@click.argument("ids", default="ref_ids.csv", type=click.Path())
 @click.argument("output", default="references.csv", type=click.Path())
 @format_option
 def stream_lookup(
     directory, ids, output, column=0, allow_fallback=False, ignore_missing=True
 ):
     """
-    Load all ids to write in. Format is governed by
+    Load all ids to write in. IDS may be headerless CSV or Parquet. Format is governed by
     ``--format``/``RNAC_OUTPUT_FORMAT`` (CSV by default).
     """
     stream.write_lookup(
@@ -101,3 +50,15 @@ def stream_lookup(
         ignore_missing=ignore_missing,
         allow_fallback=allow_fallback,
     )
+
+
+@cli.command("split-ids")
+@click.option("--chunks", default=1, type=click.IntRange(min=1))
+@click.argument("output", type=click.Path())
+@click.argument("ids", nargs=-1, type=click.Path(exists=True))
+def split_ids(output, ids, chunks=1):
+    """
+    Merge and de-duplicate IDS (headerless CSV or Parquet) and split them into
+    at most --chunks Parquet files in the OUTPUT directory.
+    """
+    stream.split_ids(ids, output, chunks)

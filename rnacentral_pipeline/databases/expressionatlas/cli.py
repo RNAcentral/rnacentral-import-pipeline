@@ -134,7 +134,7 @@ def parse_dir(directory, lookup, output):
             try:
                 tpms = list(directory.glob(r"*-tpms.tsv"))
                 tpms = list(
-                    filter(lambda x: re.match(".*\d+-tpms\.tsv$", str(x)), tpms)
+                    filter(lambda x: re.match(r".*\d+-tpms\.tsv$", str(x)), tpms)
                 )
                 if len(tpms) != 1:
                     raise ValueError(
@@ -148,9 +148,9 @@ def parse_dir(directory, lookup, output):
                 sdrf = sdrfs[0]
 
                 hits = parser.parse_baseline(tpms, sdrf, lookup)
-            except ValueError:
+            except (ValueError, pl.exceptions.PolarsError):
                 hits = pl.DataFrame({"urs_taxid": [], "experiment": []})
-                LOGGER.error("failed to parse baseline experiment %s", tpms)
+                LOGGER.exception("failed to parse baseline experiment %s", tpms)
         else:
             LOGGER.error("unknown experiment type: %s", config.exp_type)
             hits = pl.DataFrame({"urs_taxid": [], "experiment": []})

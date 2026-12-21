@@ -2,7 +2,6 @@
 
 nextflow.enable.dsl=2
 
-include { query as accession_query } from './utils'
 include { query as base_query } from './utils'
 include { query as crs_query } from './utils'
 include { query as feeback_query } from './utils'
@@ -12,10 +11,9 @@ include { query as rnas_query } from './utils'
 include { query as precompute_query } from './utils'
 include { query as qa_query } from './utils'
 include { query as r2dt_query } from './utils'
-include { query as ref_query } from './utils'
+include { query as repeatmasker_query } from './utils'
 include { query as rfam_query } from './utils'
 include { query as orf_query } from './utils'
-include { query as locus_query } from './utils'
 include { fetch_schema } from './utils'
 include { build_search_accessions } from './build-accession-table'
 
@@ -59,6 +57,7 @@ process build_metadata {
   path(precompute)
   path(qa)
   path(r2dt)
+  path(repeatmasker)
   path(rfam)
   path(orf)
   path(text)
@@ -72,7 +71,7 @@ process build_metadata {
 
   script:
   """
-  search-export sequences merge $base $crs $feeback $go $prot $rnas $precompute $qa $r2dt $rfam $orf $text $so_tree $litsumm $editing_events $go_flow_annotations merged.json
+  search-export sequences merge $base $crs $feeback $go $prot $rnas $precompute $qa $r2dt $repeatmasker $rfam $orf $text $so_tree $litsumm $editing_events $go_flow_annotations merged.json
   """
 }
 
@@ -179,8 +178,9 @@ process editing_events {
 
 process as_xml {
   tag { "$min-$max" }
+  // SLURM kills carry no exit status, so retry on the attempt count and grow memory.
   memory { params.export.search.memory * task.attempt }
-  errorStrategy { task.exitStatus in 137..140 ? 'retry' : 'finish' }
+  errorStrategy { task.attempt <= 3 ? 'retry' : 'finish' }
   maxRetries 3
 
   input:
@@ -214,6 +214,7 @@ workflow sequences {
     channel.fromPath('files/search-export/parts/precompute.sql') | set { precompute_sql }
     channel.fromPath('files/search-export/parts/qa-status.sql') | set { qa_sql }
     channel.fromPath('files/search-export/parts/r2dt.sql') | set { r2dt_sql }
+    channel.fromPath('files/search-export/parts/repeatmasker.sql') | set { repeatmasker_sql }
     channel.fromPath('files/search-export/parts/rfam-hits.sql') | set { rfam_sql }
     channel.fromPath('files/search-export/parts/orfs.sql') | set { orf_sql }
     channel.fromPath('files/search-export/parts/text-mining.sql') | set { text_sql }
@@ -246,6 +247,7 @@ workflow sequences {
       precompute_query(search_count, precompute_sql),
       qa_query(search_count, qa_sql),
       r2dt_query(search_count, r2dt_sql),
+      repeatmasker_query(search_count, repeatmasker_sql),
       rfam_query(search_count, rfam_sql),
       orf_query(search_count, orf_sql),
       text_mining_query(search_count, text_sql),

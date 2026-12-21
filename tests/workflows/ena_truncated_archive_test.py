@@ -99,7 +99,16 @@ def test_a_truncated_tar_is_skipped_not_fatal(tmp_path):
         ["tar", "-cf", str(copied / "good.tar"), "-C", str(copied), "member.ncr.gz"],
         check=True,
     )
-    (copied / "broken.tar").write_bytes((copied / "good.tar").read_bytes()[:512])
+    # A different member name, or extracting broken.tar after good.tar clobbers it
+    other = copied / "other.ncr.gz"
+    other.write_bytes(gzip.compress(b"ID   CUT_OFF\n//\n"))
+    subprocess.run(
+        ["tar", "-cf", str(copied / "other.tar"), "-C", str(copied), "other.ncr.gz"],
+        check=True,
+    )
+    (copied / "broken.tar").write_bytes((copied / "other.tar").read_bytes()[:512])
+    (copied / "other.tar").unlink()
+    other.unlink()
     member.unlink()
 
     run = subprocess.run(

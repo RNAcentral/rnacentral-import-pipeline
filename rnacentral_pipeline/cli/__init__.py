@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 """
-Copyright [2009-2018] EMBL-European Bioinformatics Institute
+Copyright [2009-2026] EMBL-European Bioinformatics Institute
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
 You may obtain a copy of the License at
@@ -65,8 +65,9 @@ from rnacentral_pipeline.cli import (
     r2dt,
     rediportal,
     refseq,
+    regulondb,
     release,
-    repeats,
+    repeatmasker,
     rfam,
     rgd,
     ribocentre,
@@ -77,6 +78,7 @@ from rnacentral_pipeline.cli import (
     sgd,
     silva,
     snodb,
+    snopy,
     snorna_database,
     stopfree,
     tarbase,
@@ -158,9 +160,10 @@ cli.add_command(quickgo.cli)
 cli.add_command(r2dt.cli)
 cli.add_command(rediportal.cli)
 cli.add_command(refseq.cli)
+cli.add_command(regulondb.cli)
 cli.add_command(release.cli)
 cli.add_command(rgd.cli)
-cli.add_command(repeats.cli)
+cli.add_command(repeatmasker.cli)
 cli.add_command(rfam.cli)
 cli.add_command(ribovision.cli)
 cli.add_command(ribocentre.cli)
@@ -170,6 +173,7 @@ cli.add_command(search_export.cli)
 cli.add_command(sgd.cli)
 cli.add_command(silva.cli)
 cli.add_command(snodb.cli)
+cli.add_command(snopy.cli)
 cli.add_command(snorna_database.cli)
 cli.add_command(stopfree.cli)
 cli.add_command(tarbase.cli)

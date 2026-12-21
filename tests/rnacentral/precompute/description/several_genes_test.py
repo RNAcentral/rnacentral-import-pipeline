@@ -60,3 +60,14 @@ def test_appends_the_only_gene_name_it_has():
         FakeAccession(description="A. thaliana ncRNA", locus_tag="AT1G01020"),
     ]
     assert select(accessions) == "A. thaliana ncRNA (AT1G01020)"
+
+
+def test_gene_names_with_regex_characters_are_matched_literally():
+    # Release-29 process_range died on a symbol containing "(??": re.PatternError.
+    accessions = [
+        FakeAccession(
+            description="Homo sapiens lncRNA LINC(??)1", locus_tag="LINC(??)1"
+        ),
+        FakeAccession(description="Homo sapiens lncRNA LINC2", locus_tag="LINC2"),
+    ]
+    assert select(accessions) == "Homo sapiens lncRNA (LINC2, LINC(??)1)"

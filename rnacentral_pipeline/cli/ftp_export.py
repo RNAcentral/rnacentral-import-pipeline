@@ -15,17 +15,15 @@ limitations under the License.
 
 import click
 
-from rnacentral_pipeline.db import connection
 from rnacentral_pipeline.rnacentral.ftp_export import ensembl as ensembl_json
 from rnacentral_pipeline.rnacentral.ftp_export import (
     fasta,
     go_terms,
     gpi,
-    id_mapping,
     parquet,
     release_note,
 )
-from rnacentral_pipeline.rnacentral.ftp_export.coordinates import bed, gff3
+from rnacentral_pipeline.rnacentral.ftp_export.coordinates import bed, gff3, mrna
 
 
 @click.group("ftp-export")
@@ -48,32 +46,12 @@ def ftp_export_release_note(template_file, release, output, db_url):
     release_note.write(template_file, release, output, db_url)
 
 
-@cli.command("id-mapping")
-@click.argument("tsv_file", type=click.File("r"))
-@click.argument("output", default="-", type=click.File("w"))
-def ftp_id_mapping(tsv_file, output):
-    """
-    This will parse the given raw tsv file and produce the final id mapping
-    file.
-    """
-    id_mapping.generate_file(tsv_file, output)
-
-
 @cli.group("sequences")
 def export_sequences():
     """
     This is a group of commands dealing with exporting sequences.
     """
     pass
-
-
-@export_sequences.command("parquet")
-@click.argument("query", type=str)
-@click.argument("output", type=click.Path(writable=True))
-@click.option("--db-url", envvar="PGDATABASE")
-def sequences_parquet(query, output, db_url):
-    with connection(db_url) as conn:
-        parquet.copy_query_2_parquet(query, conn, output)
 
 
 @export_sequences.command("parquet-from-json")
@@ -94,13 +72,6 @@ def sequences_valid_nhmmer(active, output):
     fasta.valid_nhmmer(active, output)
 
 
-@export_sequences.command("invalid-nhmmer")
-@click.argument("active", type=click.File("r"))
-@click.argument("output", default="-", type=click.File("w"))
-def sequences_invalid_nhmmer(active, output):
-    fasta.invalid_nhmmer(active, output)
-
-
 @cli.command("ensembl")
 @click.argument("raw", type=click.File("r"))
 @click.argument("output", default="-", type=click.File("w"))
@@ -118,6 +89,19 @@ def export_ensembl(raw, output, schema=None):
     ensembl_json.generate_file(raw, output, schema_file=schema)
 
 
+@cli.command("ensembl-ranges")
+@click.option("--db-url", envvar="PGDATABASE")
+@click.argument("max_rna", type=int)
+@click.argument("max_xrefs", type=int)
+@click.argument("output", default="-", type=click.File("w"))
+def ensembl_ranges(max_rna, max_xrefs, output, db_url=None):
+    """
+    Cut rna ids into ranges of at most MAX_RNA sequences and, where a single
+    sequence allows, MAX_XREFS xrefs, so each Ensembl chunk does similar work.
+    """
+    ensembl_json.write_ranges(output, max_rna, max_xrefs, db_url=db_url)
+
+
 @cli.command("rfam-go-annotations")
 @click.argument("filename", type=click.File("r"))
 @click.argument("output", default="-", type=click.File("w"))
@@ -127,16 +111,15 @@ def export_go_temrs(filename, output):
 
 @cli.command("gpi")
 @click.option("--db-url", envvar="PGDATABASE")
-@click.option(
-    "--filter",
-    "gpi_filter",
-    type=click.Choice(["none", "species", "reference-proteome"], case_sensitive=False),
-    default="none",
-    help="Filter: species-only or reference-proteome-only",
-)
-@click.argument("output", default="-", type=click.File("w"))
-def export_gpi(output, db_url, gpi_filter):
-    gpi.export(db_url, output, gpi_filter=gpi.GpiFilter(gpi_filter))
+@click.argument("output", type=click.File("w"))
+@click.argument("species", type=click.File("w"))
+@click.argument("reference_proteome", type=click.File("w"))
+def export_gpi(output, species, reference_proteome, db_url):
+    """
+    Write the GPI file of all active sequences, and its species-rank and
+    reference-proteome subsets, in one pass.
+    """
+    gpi.export(db_url, output, species, reference_proteome)
 
 
 @cli.group("coordinates")
@@ -178,3 +161,14 @@ def format_as_gff3(json_file, output, allow_none=False):
     file.
     """
     gff3.from_file(json_file, output, allow_none=allow_none)
+
+
+@export_coordinates.command("mrna-as-gff3")
+@click.argument("json_file", type=click.File("r"))
+@click.argument("output", default="-", type=click.File("w"))
+def format_mrna_as_gff3(json_file, output):
+    """
+    Turn the output of mrna.sql into the GFF3 gene models IGV shows in place of
+    Ensembl's own annotation track.
+    """
+    mrna.from_file(json_file, output)

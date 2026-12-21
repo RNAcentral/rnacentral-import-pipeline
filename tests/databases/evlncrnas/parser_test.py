@@ -124,3 +124,49 @@ def test_get_ensembl_accessions_treats_request_failure_as_missing(monkeypatch):
     assert found.empty
     assert len(missing) == 1
     assert pd.isna(missing.iloc[0]["sequence"])
+
+
+# A genomic fetch of a gene id returned the whole gene with its introns as the RNA
+def test_get_ensembl_accessions_takes_spliced_transcripts_and_not_genes(monkeypatch):
+    def fake_get(url, **_kwargs):
+        response = requests.Response()
+        if "type=cdna" not in url:
+            response.status_code = 200
+            response._content = b">X.1 chromosome:GRCh38:1:1:9:1\nAAAintronCCC\n"
+        elif "ENSG" in url:
+            response.status_code = 400
+        else:
+            response.status_code = 200
+            response._content = b">ENST1.1\nAAACCC\n"
+        return response
+
+    monkeypatch.setattr(parser.requests, "get", fake_get)
+    frame = pd.DataFrame({"ID": ["EL1", "EL2"], "Ensembl": ["ENST1", "ENSG1"]})
+
+    found, missing = parser.get_ensembl_accessions(frame)
+
+    assert found[["ID", "sequence"]].values.tolist() == [["EL1", "AAACCC"]]
+    assert missing["ID"].tolist() == ["EL2"]
+
+
+# The lookup dump covers every species; loading all of it was killed at 16 GB in release 29
+def test_db_matches_only_load_the_species_evlncrnas_names(tmp_path):
+    import tracemalloc
+
+    dump = tmp_path / "ev_lookup.csv"
+    with dump.open("w") as out:
+        out.write("urs,taxid,external_id\n")
+        out.write("URS0000000001,9606,MALAT1|ENST1|NEAT2|\n")
+        for i in range(200_000):
+            out.write(f"URS{i:010X},562,gene{i}|ext{i}|syn{i}|opt{i}\n")
+        # rnc_dump runs psql without -q, so its status line ends the file
+        out.write("COPY 200001\n")
+    frame = pd.DataFrame({"ID": ["EL1"], "taxid": [9606], "external_id": ["MALAT1"]})
+
+    tracemalloc.start()
+    matches = parser.get_db_matches(frame, dump)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+
+    assert matches[["ID", "urs"]].values.tolist() == [["EL1", "URS0000000001"]]
+    assert peak < 10_000_000

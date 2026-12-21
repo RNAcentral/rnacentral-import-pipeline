@@ -80,7 +80,7 @@ pytestmark = pytest.mark.db
         (
             "URS000075CF25_9913",
             "precursor_RNA",
-            "Bos taurus (cattle) microRNA bta-mir-10a precursor",
+            "Bos taurus (domestic cattle) microRNA bta-mir-10a precursor",
         ),
         (
             "URS0000769D1B_1507437",
@@ -108,11 +108,10 @@ pytestmark = pytest.mark.db
             "lncRNA",
             "Arabidopsis thaliana potential natural antisense gene, locus overlaps with AT1G44120 (AT1G44125)",
         ),
-        pytest.param(
+        (
             "URS0000A98E18_9606",
             "Y_RNA",
             "Homo sapiens (human) Y RNA (Y_RNA)",
-            marks=pytest.mark.xfail(reason="Weird data changes"),
         ),
         (
             "URS0000ABD87F_9606",
@@ -137,7 +136,7 @@ pytestmark = pytest.mark.db
         (
             "URS00007150F8_9913",
             "pre_miRNA",
-            "Bos taurus (cattle) microRNA bta-mir-431 precursor",
+            "Bos taurus (domestic cattle) microRNA bta-mir-431 precursor",
         ),
         (
             "URS000075B196_7955",
@@ -152,7 +151,7 @@ pytestmark = pytest.mark.db
         (
             "URS00006550DA_10090",
             "snoRNA",
-            "Mus musculus (mouse) small Cajal body-specific RNA 13 (ENSMUSG00002076601.1)",
+            "Mus musculus (mouse) small Cajal body-specific RNA 13 (Scarna13)",
         ),
         (
             "URS000060B496_10090",
@@ -162,7 +161,7 @@ pytestmark = pytest.mark.db
         (
             "URS00006B3271_10090",
             "snoRNA",
-            "Mus musculus (mouse) small Cajal body-specific RNA 2 (ENSMUSG00000088185.3)",
+            "Mus musculus (mouse) small Cajal body-specific RNA 2 (Scarna2)",
         ),
         ("URS0000661037_7955", "tRNA", "Danio rerio tRNA-Ser (AGA) (tRNA-Ser-AGA-9-1)"),
         pytest.param(
@@ -174,7 +173,7 @@ pytestmark = pytest.mark.db
         (
             "URS00006D80BC_9913",
             "pre_miRNA",
-            "Bos taurus (cattle) microRNA bta-mir-497 precursor",
+            "Bos taurus (domestic cattle) microRNA bta-mir-497 precursor",
         ),
         pytest.param(
             "URS00006DC8B9_6239",

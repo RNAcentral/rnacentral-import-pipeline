@@ -21,6 +21,8 @@ from rnacentral_pipeline.databases.helpers import publications as pubs
 
 URL = "http://www.ensembl.org/Homo_sapiens/Transcript/Summary?t={transcript}"
 
+DISPLAY_XREF = ";parent_gene_display_xref="
+
 CODING_RNA_TYPES = set(
     [
         "tec",
@@ -29,15 +31,6 @@ CODING_RNA_TYPES = set(
         "crispr",
     ]
 )
-
-
-class CouldNotTrimDescription(Exception):
-    """
-    Raised when a description could not be trimmed to only the organisms
-    suffix.
-    """
-
-    pass
 
 
 def references():
@@ -86,7 +79,8 @@ def description(context, gene, entry, species, common_name=None):
 
     gene_name = notes(gene)
     if gene_name and len(gene_name) == 1:
-        gene_name = gene_name[0]
+        # Projected builds append a display xref or "(projected from ...)" after the source
+        gene_name = re.sub(r"\s*\[Source:.*$", "", gene_name[0].split(DISPLAY_XREF)[0])
         if gene_name.endswith("]"):
             gene_name = re.sub(r"\s*\[.+\]$", "", gene_name)
         gene_name.strip()
@@ -112,10 +106,9 @@ def seq_version(feature):
     Compute the sequence version, if any, of the given id.
     """
 
-    acc = accession(feature)
-    if "." in acc:
-        return acc.split(".", 1)[1]
-    return "1"
+    # Only a trailing number: RefSeq ids can be locations (NC_001566.1:6734..6802)
+    found = re.match(r"^[^.:]+\.(\d+)$", accession(feature))
+    return found.group(1) if found else "1"
 
 
 def transcript(feature):
@@ -154,6 +147,18 @@ def accession(feature):
     return acc
 
 
+# Ensembl stable ids (and MGP mouse-strain ids) are unique across species; local ids like '1-RA' are not
+STABLE_ID = re.compile(r"^(ENS[A-Z]*T\d|MGP_)")
+# Release 29: Ensembl gave each of these stable-id prefixes to two genomes
+SHARED_PREFIX = re.compile(r"^ENS(HGA|MMW|ZGS|WEM|MTQ|BQF|BDQ|ELI|JBH)T\d")
+
+
+def unique_accession(acc, gca):
+    if gca and (not STABLE_ID.match(acc) or SHARED_PREFIX.match(acc)):
+        return "%s:%s" % (gca, acc)
+    return acc
+
+
 def url(feature):
     """
     Get the URL for the given Enesmbl feature.
@@ -178,11 +183,14 @@ def organism_naming(record):
     return (species, common_name)
 
 
-def is_transcript(feature):
-    """
-    Check if this feature is a transcript.
-    """
-    return transcript(feature) is not None
+def gene_symbol(gene):
+    # Projected builds (mouse strains v3) have no /locus_tag; the symbol ends the note
+    if embl.locus_tag(gene):
+        return embl.locus_tag(gene)
+    for note in notes(gene):
+        if DISPLAY_XREF in note:
+            return note.split(DISPLAY_XREF)[1]
+    return None
 
 
 def notes(feature):
