@@ -234,12 +234,14 @@ def rna_type_tree(ontology: SoOntology, child: str):
     return node["so_term_tree"]
 
 
+INSDC_SYNONYM = re.compile(r"INSDC_(?:feature|qualifier):(\w+)")
+
+
 def insdc_synonyms(node):
-    pattern = re.compile(r"INSDC_(?:feature|qualifier):(\w+)")
     for synonym in node.get("synonym", []):
         if "EXACT" not in synonym:
             continue
-        match = re.search(pattern, synonym)
+        match = INSDC_SYNONYM.search(synonym)
         if not match:
             if "pre-miRNA" in synonym:
                 yield "pre_miRNA"
