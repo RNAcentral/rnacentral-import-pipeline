@@ -180,18 +180,13 @@ class RnaTypeAnnotation:
         return self.path[-1]
 
     def merge(self, other: "RnaTypeAnnotation"):
-        source = set()
-        source.update(self.source)
-        source.update(other.source)
-        if self.path == other.path:
-            self.source = source
-        elif self.is_parent_of(other):
-            self.source = source
+        # In-place union: copying self.source into a fresh set on every merge
+        # was O(n^2) for hyper-redundant URS (1M+ accessions in one group).
+        if self.is_parent_of(other):
             self.path = list(other.path)
-        elif self.is_child_of(other):
-            self.source = source
-        else:
+        elif not (self.path == other.path or self.is_child_of(other)):
             raise ValueError(f"Cannot merge {self.path} to {other.path}")
+        self.source |= other.source
 
     def source_matches(self, fn):
         return any(fn(s) for s in self.source)
