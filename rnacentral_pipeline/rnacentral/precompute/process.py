@@ -13,6 +13,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+import logging
+import time
 import typing as ty
 from contextlib import contextmanager
 from pathlib import Path
@@ -27,6 +29,10 @@ from rnacentral_pipeline.rnacentral.precompute.data.sequence import Sequence
 from rnacentral_pipeline.rnacentral.precompute.data.update import SequenceUpdate
 
 AnUpdate = SequenceUpdate
+
+LOGGER = logging.getLogger(__name__)
+
+SLOW_ROW_SECONDS = 10.0
 
 
 @attr.s()
@@ -77,6 +83,17 @@ def parse(context_path: Path, data_path: Path) -> ty.Iterable[AnUpdate]:
     """
 
     context = Context.from_directory(context_path)
-    for sequence in pl.read_parquet(data_path).iter_rows(named=True):
-        sequence = Sequence.build(context.so_tree, sequence)
-        yield SequenceUpdate.from_sequence(context, sequence)
+    for raw in pl.read_parquet(data_path).iter_rows(named=True):
+        row_start = time.monotonic()
+        sequence = Sequence.build(context.so_tree, raw)
+        update = SequenceUpdate.from_sequence(context, sequence)
+        elapsed = time.monotonic() - row_start
+        if elapsed > SLOW_ROW_SECONDS:
+            LOGGER.warning(
+                "Slow row %s_%s: %i accessions took %.1fs",
+                raw["urs"],
+                raw["taxid"],
+                len(raw["accessions"]),
+                elapsed,
+            )
+        yield update
