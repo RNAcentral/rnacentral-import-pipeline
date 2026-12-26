@@ -20,7 +20,6 @@ pub mod utils;
 pub enum Groupable {
     Base,
     Crs,
-    Feedback,
     GoAnnotations,
     InteractingProteins,
     InteractingRnas,
@@ -103,9 +102,6 @@ enum SequenceCommand {
 
         #[structopt(parse(from_os_str))]
         crs: PathBuf,
-
-        #[structopt(parse(from_os_str))]
-        feedback: PathBuf,
 
         #[structopt(parse(from_os_str))]
         go_annotations: PathBuf,
@@ -247,7 +243,6 @@ fn main() -> Result<()> {
         } => match data_type {
             Groupable::Base => sequences::basic::group(&path, max_count, &output)?,
             Groupable::Crs => sequences::crs::group(&path, max_count, &output)?,
-            Groupable::Feedback => sequences::feedback::group(&path, max_count, &output)?,
             Groupable::GoAnnotations => sequences::go_annotation::group(&path, max_count, &output)?,
             Groupable::InteractingProteins => {
                 sequences::interacting_protein::group(&path, max_count, &output)?
@@ -259,9 +254,7 @@ fn main() -> Result<()> {
             Groupable::Precompute => sequences::precompute::group(&path, max_count, &output)?,
             Groupable::QaStatus => sequences::qa_status::group(&path, max_count, &output)?,
             Groupable::R2dt => sequences::r2dt::group(&path, max_count, &output)?,
-            Groupable::Repeatmasker => {
-                sequences::repeatmasker::group(&path, max_count, &output)?
-            },
+            Groupable::Repeatmasker => sequences::repeatmasker::group(&path, max_count, &output)?,
             Groupable::RfamHits => sequences::rfam_hit::group(&path, max_count, &output)?,
             Groupable::Orfs => sequences::orf::group(&path, max_count, &output)?,
             Groupable::SoInfo => Err(anyhow::anyhow!("May not group so info"))?,
@@ -282,7 +275,6 @@ fn main() -> Result<()> {
             SequenceCommand::Merge {
                 base,
                 crs,
-                feedback,
                 go_annotations,
                 interacting_proteins,
                 interacting_rnas,
@@ -303,7 +295,6 @@ fn main() -> Result<()> {
                 vec![
                     base,
                     crs,
-                    feedback,
                     go_annotations,
                     interacting_proteins,
                     interacting_rnas,
