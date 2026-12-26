@@ -276,7 +276,7 @@ DROP TABLE IF EXISTS load_rfam_models;
 CREATE UNLOGGED TABLE load_rfam_models (
     rfam_model_id character varying(20) COLLATE pg_catalog."default" NOT NULL,
     long_name character varying(200) COLLATE pg_catalog."default" NOT NULL,
-    description character varying(2000) COLLATE pg_catalog."default",
+    description text COLLATE pg_catalog."default",
     seed_count integer NOT NULL,
     full_count integer NOT NULL,
     length integer NOT NULL,
